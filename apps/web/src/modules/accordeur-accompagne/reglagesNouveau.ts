@@ -13,6 +13,7 @@ export interface ReglagesNouveau {
   clarityThreshold: number     // clarté MPM minimale sur le résidu
   gateRelatif: number          // niveau du résidu rapporté à celui du playback
   seuilF: number               // statistique de présence du modèle conjoint
+  excesAccordDb: number        // sensibilité aux notes jouées sur l'accord (dB ; 0 = désactivé)
   sigmaMpmCents: number        // incertitude attribuée à la piste rapide dans la fusion
   fenetreMaxS: number          // fenêtre d'affinage du modèle (s)
   gardeAttaqueMs: number       // temps ignoré après chaque attaque du playback (ms)
@@ -33,6 +34,7 @@ export const NOUVEAU_DEFAUT: ReglagesNouveau = {
   clarityThreshold: PROFIL_ACCOMPAGNE.clarityThreshold,
   gateRelatif: PROFIL_ACCOMPAGNE.gateRelatif,
   seuilF: 60,
+  excesAccordDb: 2,
   sigmaMpmCents: SIGMA_MPM_DEFAUT_CENTS,
   fenetreMaxS: 1.0,
   gardeAttaqueMs: 40,
@@ -69,6 +71,8 @@ export const CHAMPS_NOUVEAU: readonly ChampNouveau[] = [
     aide: 'Niveau minimal de ton jeu comparé à celui de l’accompagnement au micro. Plus haut : ignore ce qui est trop faible devant l’accompagnement ; plus bas : capte un jeu discret, au risque de prendre du résidu pour une note.' },
   { cle: 'seuilF', groupe: 'trame', label: 'Seuil de présence', unite: '', min: 10, max: 200, pas: 5, decimales: 0,
     aide: 'Confiance exigée du modèle conjoint pour dire « l’élève joue ». Plus haut : détection plus sûre mais plus tardive ; plus bas : plus réactif, plus de fausses présences.' },
+  { cle: 'excesAccordDb', groupe: 'trame', label: 'Notes sur l’accord', unite: 'dB', min: 0, max: 10, pas: 0.5, decimales: 1,
+    aide: 'Une note jouée exactement sur une voix de l’accompagnement (souvent la fondamentale) est soustraite avec lui. On la retrouve par l’excès de niveau de ses partiels. Valeur = excès minimal : plus bas = plus sensible (risque de fausses notes). 0 = désactivé. La hauteur est alors celle de la voix (non mesurable).' },
   { cle: 'sigmaMpmCents', groupe: 'trame', label: 'Poids de la piste rapide', unite: '¢', min: 1, max: 30, pas: 1, decimales: 0,
     aide: 'Incertitude attribuée à la mesure rapide quand on la combine à celle du modèle. Plus bas : la piste rapide pèse davantage ; plus haut : on fait plus confiance au modèle précis.' },
   { cle: 'fenetreMaxS', groupe: 'trame', label: 'Fenêtre d’affinage', unite: 's', min: 0.3, max: 2, pas: 0.1, decimales: 1,
@@ -126,7 +130,7 @@ export function profilDe(r: ReglagesNouveau): typeof PROFIL_ACCOMPAGNE {
 
 export function optionsPipelineDe(r: ReglagesNouveau): OptionsPipeline {
   return {
-    profil: profilDe(r), seuilF: r.seuilF, sigmaMpmCents: r.sigmaMpmCents, fenetreMaxS: r.fenetreMaxS, gardeAttaqueS: r.gardeAttaqueMs / 1000,
+    profil: profilDe(r), seuilF: r.seuilF, excesAccordDb: r.excesAccordDb, sigmaMpmCents: r.sigmaMpmCents, fenetreMaxS: r.fenetreMaxS, gardeAttaqueS: r.gardeAttaqueMs / 1000,
     fenetreMpm: r.fenetreMpm, pasS: r.pasMs / 1000, confirmations: r.confirmations, amorceS: r.amorceMs / 1000,
     debutStableS: r.debutStableMs / 1000, silenceFinS: r.silenceFinMs / 1000,
   }

@@ -27,6 +27,7 @@ import { computeSessionSummary } from './summary.ts'
 import { flagsToBitmask } from './encode.ts'
 import { noteNameOf, degreeOfName, degreeOf, octaveOf, diatonic } from './diatonic.ts'
 import { isStringInstrument, stringPool, stringDefaultRange } from './strings.ts'
+import { isClarinet, clarinetPool, clarinetLevel, CLARINET_LEVELS, CLARINET_CLEF } from './clarinette.ts'
 import { IS_DEV } from '../../isDev'
 import { mulberry32, type Rng } from './rng.ts'
 import { busMaitre } from '../../lib/busMaitre'
@@ -69,6 +70,14 @@ function stringEnabled(id: string): boolean {
   return IS_DEV && isStringInstrument(id)
 }
 
+// Clarinette : Dev uniquement (comme les cordes). Promotion = retirer IS_DEV.
+function clarinetEnabled(id: string): boolean {
+  return IS_DEV && isClarinet(id)
+}
+function instrumentEnabled(id: string): boolean {
+  return stringEnabled(id) || clarinetEnabled(id)
+}
+
 // Niveaux de la progression cordes (Repères → Extension +1/+2/+3 → Fluidité).
 const STRING_LEVELS: { phase: Phase; step: number; label: string; desc: string }[] = [
   { phase: 'P0', step: 0, label: 'Cordes à vide', desc: 'Les 4 cordes à vide, colorées par corde.' },
@@ -85,9 +94,9 @@ const ALL_CLEFS: Clef[] = ['treble', 'bass', 'alto', 'tenor']
 type ClefRange = { low: number; high: number }
 
 // Plages par défaut (index diatonique, octave FR : do3 = do central).
-// Calibration fournie : Sol G2→C5, Fa C1→E3, Ut3 C2→E4, Ut4 Fa1→C4.
+// Calibration fournie : Sol G2→B3, Fa C1→E3, Ut3 C2→E4, Ut4 Fa1→C4.
 const DEFAULT_CLEF_RANGES: Record<Clef, ClefRange> = {
-  treble: { low: diatonic(2, 4), high: diatonic(5, 0) }, // sol2 → do5
+  treble: { low: diatonic(2, 4), high: diatonic(3, 6) }, // sol2 → si3
   bass:   { low: diatonic(1, 0), high: diatonic(3, 2) }, // do1 → mi3
   alto:   { low: diatonic(2, 0), high: diatonic(4, 2) }, // do2 → mi4
   tenor:  { low: diatonic(1, 3), high: diatonic(4, 0) }, // fa1 → do4
@@ -202,7 +211,7 @@ export default function NotesPage() {
   // « Personnalisé » (+ cordes en Dev) sélectionnable ; les autres restent grisés.
   const [instrumentId, setInstrumentId] = useState<string>(() => {
     const v = LS.get('notes_instrument', '')
-    return v === CUSTOM_ID || stringEnabled(v) ? v : CUSTOM_ID
+    return v === CUSTOM_ID || instrumentEnabled(v) ? v : CUSTOM_ID
   })
   useEffect(() => { LS.set('notes_instrument', instrumentId) }, [instrumentId])
   const [phase, setPhase] = useState<Phase>(() => {
@@ -215,10 +224,13 @@ export default function NotesPage() {
   const [sonOn, setSonOn] = useState(() => LS.get('notes_son', '1') === '1')
   const [wheelMode, setWheelMode] = useState<WheelMode>(() => (LS.get('notes_wheelmode', 'fixed') === 'drag' ? 'drag' : 'fixed'))
   const [stringStep, setStringStep] = useState<number>(1) // sous-phase Extension cordes (1..3)
+  const [clarLevel, setClarLevel] = useState<number>(0)    // niveau clarinette (index CLARINET_LEVELS)
   const [sessionClef, setSessionClef] = useState<Clef>('treble') // clef tirée au sort pour la session
   const [hoverName, setHoverName] = useState<NoteName | null>(null)
 
   useEffect(() => { LS.set('notes_phase', phase) }, [phase])
+  // Clarinette : la phase de jeu découle du niveau choisi (garde `phase` cohérent).
+  useEffect(() => { if (clarinetEnabled(instrumentId)) setPhase(clarinetLevel(clarLevel).phase) }, [instrumentId, clarLevel])
   useEffect(() => { LS.set('notes_couleur', coloriser ? '1' : '0') }, [coloriser])
   useEffect(() => { LS.set('notes_son', sonOn ? '1' : '0') }, [sonOn])
   useEffect(() => { LS.set('notes_wheelmode', wheelMode) }, [wheelMode])
@@ -334,12 +346,15 @@ export default function NotesPage() {
   function start() {
     // La clef travaillée est TIRÉE AU SORT parmi les clefs à travailler.
     const clefs: Clef[] = selectedClefs.length ? selectedClefs : ['treble']
-    const clef = clefs[Math.floor(Math.random() * clefs.length)]
+    const isClar = clarinetEnabled(instrumentId)
+    const clef: Clef = isClar ? CLARINET_CLEF : clefs[Math.floor(Math.random() * clefs.length)]
     setSessionClef(clef)
 
     let pool: NoteItem[]
     let ambitus: { low: number; high: number } | undefined
-    if (isStrInst) {
+    if (isClar) {
+      pool = clarinetPool(clarLevel)
+    } else if (isStrInst) {
       // Progression cordes (Dev) : cordes à vide → +1/+2/+3 doigts → fluidité,
       // filtrée par la tessiture de la clef tirée (n'affiche que le lisible).
       const range = stringCfgs[instrumentId]?.ranges[clef] ?? stringDefaultRange(instrumentId, clef)
@@ -545,6 +560,7 @@ export default function NotesPage() {
   const target = phase === 'P2' ? TARGET_LINES * LINE_LEN : TARGET_ISOLATED
   const payload = (mp.progress.payload ?? {}) as { perNote?: PerNoteMap; perContext?: PerContextMap }
   const availableClefs = selectedClefs
+  const levelLabel = clarinetEnabled(instrumentId) ? clarinetLevel(clarLevel).label : PHASE_LABEL[phase]
 
   return (
     <div className="bg-app min-h-dvh flex flex-col" style={{ maxWidth: 540, margin: '0 auto', width: '100%' }}>
@@ -582,6 +598,7 @@ export default function NotesPage() {
           activeCfg={activeCfg} setActiveCfg={setActiveCfg} selectableClefs={selectableClefs}
           phase={phase} setPhase={setPhase}
           stringStep={stringStep} setStringStep={setStringStep}
+          clarLevel={clarLevel} setClarLevel={setClarLevel}
           coloriser={coloriser} setColoriser={setColoriser}
           sonOn={sonOn} setSonOn={setSonOn}
           wheelMode={wheelMode} setWheelMode={setWheelMode}
@@ -595,7 +612,7 @@ export default function NotesPage() {
           {/* Chaque bloc est positionné en ABSOLU à un top fixe : la portée ne bouge
               JAMAIS, quel que soit le contenu du label (survol/correction) ou la roue. */}
           <div style={{ position: 'absolute', top: 6, left: 14, right: 14, display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--text-muted)', pointerEvents: 'none', zIndex: 1 }}>
-            <span>{PHASE_LABEL[phase]}</span>
+            <span>{levelLabel}</span>
             <span>{Math.min(itemsDone, target)} / {target}</span>
             {phase !== 'P0' && <span>{elapsedS}s</span>}
           </div>
@@ -636,7 +653,7 @@ export default function NotesPage() {
 
       {screen === 'summary' && summary && (
         <SummaryScreen
-          summary={summary} phase={phase} clef={sessionClef}
+          summary={summary} phase={phase} levelLabel={levelLabel} clef={sessionClef}
           perNote={summaryData?.perNote ?? {}} items={summaryData?.items ?? []}
           onReplay={() => { setScreen('setup') }}
           onHome={() => navigate('/')}
@@ -647,12 +664,13 @@ export default function NotesPage() {
 }
 
 // ── Écran de configuration ────────────────────────────────────────────────────
-function SetupScreen({ instrumentId, setInstrumentId, availableClefs, activeCfg, setActiveCfg, selectableClefs, phase, setPhase, stringStep, setStringStep, coloriser, setColoriser, sonOn, setSonOn, wheelMode, setWheelMode, perNote, perContext, onStart }: {
+function SetupScreen({ instrumentId, setInstrumentId, availableClefs, activeCfg, setActiveCfg, selectableClefs, phase, setPhase, stringStep, setStringStep, clarLevel, setClarLevel, coloriser, setColoriser, sonOn, setSonOn, wheelMode, setWheelMode, perNote, perContext, onStart }: {
   instrumentId: string; setInstrumentId: (v: string) => void
   availableClefs: Clef[]
   activeCfg: CustomCfg | null; setActiveCfg: (c: CustomCfg) => void; selectableClefs: Clef[]
   phase: Phase; setPhase: (p: Phase) => void
   stringStep: number; setStringStep: (s: number) => void
+  clarLevel: number; setClarLevel: (i: number) => void
   coloriser: boolean; setColoriser: (v: boolean) => void
   sonOn: boolean; setSonOn: (v: boolean) => void
   wheelMode: WheelMode; setWheelMode: (m: WheelMode) => void
@@ -664,10 +682,12 @@ function SetupScreen({ instrumentId, setInstrumentId, availableClefs, activeCfg,
 
   const isCustom = instrumentId === CUSTOM_ID
   const isStr = stringEnabled(instrumentId)
+  const isClar = clarinetEnabled(instrumentId)
   const inst = getInstrument(instrumentId)
   const instLabel = isCustom ? 'Personnalisé' : (inst?.label ?? '')
   // Pool d'une clef pour la heatmap de progression (cordes / perso / instrument).
   const poolForClef = (c: Clef): NoteItem[] => {
+    if (isClar) return clarinetPool(clarLevel)
     if (isStr) return stringPool(instrumentId, c, phase, stringStep, activeCfg?.ranges[c])
     const p = isCustom
       ? customProfile(c, activeCfg?.ranges[c] ?? DEFAULT_CLEF_RANGES[c])
@@ -683,12 +703,12 @@ function SetupScreen({ instrumentId, setInstrumentId, availableClefs, activeCfg,
           style={{ width: '100%', minHeight: 44, borderRadius: 10, padding: '0 12px', background: 'var(--surface-2)', color: 'var(--text)', border: '1px solid var(--border-c)' }}>
           <option value={CUSTOM_ID}>Personnalisé</option>
           {beginnerInstruments().map(i => {
-            const on = stringEnabled(i.id) // cordes activées en Dev seulement
+            const on = instrumentEnabled(i.id) // cordes + clarinette activées en Dev seulement
             return <option key={i.id} value={i.id} disabled={!on}>{i.label}{on ? ' (dev)' : ' (bientôt)'}</option>
           })}
         </select>
         <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 8 }}>
-          {IS_DEV ? 'Dev : cordes activées (cordes à vide → doigts).' : 'Seul le mode Personnalisé est disponible pour l’instant.'}
+          {IS_DEV ? 'Dev : cordes (cordes à vide → doigts) et clarinette (repères → fluidité) activées.' :'Seul le mode Personnalisé est disponible pour l’instant.'}
         </div>
       </div>
 
@@ -741,7 +761,22 @@ function SetupScreen({ instrumentId, setInstrumentId, availableClefs, activeCfg,
       <div style={card}>
         <div className={label} style={{ marginBottom: 8 }}>Niveau</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {isStr
+          {isClar
+            ? CLARINET_LEVELS.map((lvl, i) => {
+                const active = clarLevel === i
+                return (
+                  <button key={lvl.id} onClick={() => setClarLevel(i)}
+                    style={{
+                      textAlign: 'left', padding: '10px 12px', borderRadius: 12, cursor: 'pointer',
+                      border: `1.5px solid ${active ? '#c084fc' : 'var(--border-c)'}`,
+                      background: active ? 'rgba(192,132,252,0.15)' : 'var(--surface-2)',
+                    }}>
+                    <div style={{ fontWeight: 800, color: active ? '#c084fc' : 'var(--text)' }}>{lvl.label}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{lvl.desc}</div>
+                  </button>
+                )
+              })
+            : isStr
             ? STRING_LEVELS.map(lvl => {
                 const active = phase === lvl.phase && (lvl.phase !== 'P1' || stringStep === lvl.step)
                 return (
@@ -871,8 +906,8 @@ function ToggleChip({ on, onClick, label }: { on: boolean; onClick: () => void; 
 }
 
 // ── Écran de résumé ────────────────────────────────────────────────────────────
-function SummaryScreen({ summary, phase, clef, perNote, items, onReplay, onHome }: {
-  summary: NotesSummary; phase: Phase; clef: Clef
+function SummaryScreen({ summary, phase, levelLabel, clef, perNote, items, onReplay, onHome }: {
+  summary: NotesSummary; phase: Phase; levelLabel: string; clef: Clef
   perNote: PerNoteMap; items: NoteItem[]
   onReplay: () => void; onHome: () => void
 }) {
@@ -886,7 +921,7 @@ function SummaryScreen({ summary, phase, clef, perNote, items, onReplay, onHome 
     <div className="flex flex-col px-4 pb-8" style={{ gap: 16 }}>
       <div style={{ background: 'var(--surface)', border: '1px solid var(--border-c)', borderRadius: 16, padding: 20 }}>
         <div style={{ textAlign: 'center', fontFamily: "'Righteous', sans-serif", fontSize: 22, color: 'var(--text)', marginBottom: 16 }}>
-          Bilan — {PHASE_LABEL[phase]} · {CLEF_LABELS[clef]}
+          Bilan — {levelLabel} · {CLEF_LABELS[clef]}
         </div>
         <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
           {stat(`${Math.round(summary.accuracy * 100)}%`, 'exactitude')}

@@ -40,6 +40,7 @@ export type OptionsPipeline = {
   silenceFinS?: number          // silence qui termine la note suivie (105 ms)
   confirmations?: number        // trames consécutives pour confirmer une attaque (2)
   fenetreMpm?: number           // échantillons de la piste rapide (2048) : plus court = note plus vite, hauteur grave moins sûre
+  excesAccordDb?: number        // sensibilité aux notes jouées sur une voix de l'accord (dB d'excès de niveau d'un partiel) ; 0 / absent = désactivé
   surTrame?: (t: number, trame: TrameAnalyse) => void
 }
 
@@ -63,6 +64,32 @@ function dernierClic(p: Planning, t: number): number {
 }
 
 const centsDe = (f: number, ref: number) => 1200 * Math.log2(f / ref)
+
+/**
+ * Note jouée sur une voix de l'accord : la soustraction l'absorbe (même fréquence que le partiel du playback).
+ * Reste un indice : le partiel est plus fort que d'habitude. `ecartsDb[j]` = excès de niveau (dB) du partiel
+ * fusionné `partiels[j]` ; on cherche la fondamentale candidate dont la série d'harmoniques porte cet excès.
+ * Exige un excès sur la fondamentale elle-même (sinon une octave plus basse serait aussi « expliquée ») et sur
+ * au moins un autre harmonique. Retourne la fréquence retenue ou null.
+ */
+export function noteSurAccord(candidats: number[], partiels: { freqHz: number }[], ecartsDb: number[], seuilDb: number): number | null {
+  const excesA = (f: number) => {
+    let meilleur = NaN
+    partiels.forEach((p, j) => { if (Math.abs(p.freqHz - f) <= Math.max(1.5, 0.012 * f) && Number.isFinite(ecartsDb[j]) && !(ecartsDb[j] <= meilleur)) meilleur = ecartsDb[j] })
+    return meilleur
+  }
+  let choix: number | null = null, score = 0
+  for (const f of candidats) {
+    if (!(excesA(f) >= seuilDb)) continue
+    let n = 0, somme = 0
+    for (let k = 1; k * f < 3000; k++) {
+      const e = excesA(k * f)
+      if (e >= seuilDb) { n++; somme += e }
+    }
+    if (n >= 2 && somme > score) { score = somme; choix = f }
+  }
+  return choix
+}
 
 /** Accès au micro (déjà aligné sur le planning) : tampon complet hors ligne, fenêtre glissante dans le Worker. */
 export type AccesMicro = {
@@ -89,6 +116,7 @@ export function creerAnalyseurFlux(fsMic: number, planning: Planning, acces: Acc
   let rangBrut = 0                  // trames brutes consécutives
   const fenMpm = o.fenetreMpm ?? FENETRE_MPM
   const appris = new NiveauPlaybackAppris()
+  const excesDb = o.excesAccordDb ?? 0
   let actif: { onset: number; f0: number; sigma: number; vu: number } | null = null
   let evPrec: EvenementAccord | null = null
   let rmsPrec = 0
@@ -196,7 +224,29 @@ export function creerAnalyseurFlux(fsMic: number, planning: Planning, acces: Acc
     const modeleJuge = !!resPres && !resPres.degenere
     const fMinVoix = voix.length ? Math.min(...voix.map(v => v.freqHz)) : Infinity
     if (f0Mpm !== null && modeleJuge && !presenceModele && f0Mpm < 0.75 * fMinVoix) f0Mpm = null
-    const brute = presenceModele || f0Mpm !== null
+    // Note jouée sur une voix de l'accord : ni la piste rapide (soustraite) ni le modèle (dégénéré / peu sensible) ne la
+    // voient, mais le niveau d'un partiel du playback dépasse son niveau habituel (relatif aux autres partiels).
+    let excesF0: number | null = null
+    let relatifs: { freqs: number[]; q: number[]; pb: ReturnType<typeof fusionnerPartiels> } | null = null
+    const t0Rel = Math.max(t - 0.1, debutPropre)
+    if (excesDb > 0 && voix.length && t - t0Rel >= 0.0999) {
+      const pbRel = fusionnerPartiels(voix, 0.1, 6000)
+      const amps = amplitudesPlaybackSeul(creerContexte(tranche16(t0Rel, t), FS_MODELE, pbRel))
+      const q = amps.map((a, j) => (pbRel[j].ampTot > 0 ? a / pbRel[j].ampTot : 0))
+      const tri = q.filter(x => x > 0).sort((a, b) => a - b)
+      const med = tri.length ? tri[Math.floor(tri.length / 2)] : 0
+      if (med > 0) relatifs = { freqs: pbRel.map(p => p.freqHz), q: q.map(x => x / med), pb: pbRel }
+    }
+    if (relatifs && !presenceModele && f0Mpm === null) {
+      // Pas de niveau « appris » ici : un élève qui joue sur l'accord est justement non détecté, on apprendrait sa propre note.
+      // La référence est la médiane des partiels (la forme du spectre du playback est connue) ; l'écart peut être dans les deux sens
+      // (l'élève peut s'opposer en phase au partiel).
+      const ecarts = relatifs.q.map(x => (x > 0 ? Math.abs(20 * Math.log10(x)) : NaN))
+      const cands: number[] = []
+      for (const v of voix) for (const m of [1, 2, 4]) { const f = v.freqHz * m; if (!cands.some(c => Math.abs(c - f) < 1)) cands.push(f) }
+      excesF0 = noteSurAccord(cands, relatifs.pb, ecarts, excesDb)
+    }
+    const brute = presenceModele || f0Mpm !== null || excesF0 !== null
     rangBrut = brute ? rangBrut + 1 : 0
     const presence = brute && (actif !== null || rangBrut >= confirmations)
     precedenteBrute = brute
@@ -213,6 +263,7 @@ export function creerAnalyseurFlux(fsMic: number, planning: Planning, acces: Acc
     if (estMpm && estMod && ecartOctave(estMod.f0Hz, estMpm.f0Hz)) fus = { ...estMod, source: 'modele' }
     let f0Hz: number | null = fus?.f0Hz ?? null
     let sigmaCents = fus?.sigmaCents ?? Infinity
+    if (!f0Hz && excesF0) { f0Hz = excesF0; sigmaCents = Infinity }    // note sur l'accord : hauteur = la voix (« juste à ±σ »)
     if (!f0Hz && presenceModele && (degenereF0 ?? res?.f0Hz)) { f0Hz = degenereF0 ?? res!.f0Hz; sigmaCents = Infinity }   // dégénéré : « juste à ±σ »
 
     const trame: TrameAnalyse = {

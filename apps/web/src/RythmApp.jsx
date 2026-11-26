@@ -77,9 +77,9 @@ export const NIVEAUX = [
 ];
 
 export const NIVEAU_FORMULA_IDS = {
-  "C1/1": ["bin_q","bin_qr","bin_h","bin_hr","bin_ee",
-           "ter_qd","ter_eee","ter_qe","ter_eq"],
-  "C1/2": ["bin_qde","bin_eqd","ter_ree","ter_eer","ter_qde_qde"],
+  "C1/1": ["bin_q","bin_qr","bin_h","bin_ee",
+           "ter_qd","ter_eee"],
+  "C1/2": ["bin_hr","bin_qde","bin_eqd","ter_qe","ter_eq","ter_ree","ter_eer","ter_qde_qde"],
   "C1/3": ["bin_ttt"],
   "C1/4": ["bin_ssss","bin_ess","bin_sse","bin_sser"],
   "C2/2": ["ter_hd"],
@@ -87,11 +87,12 @@ export const NIVEAU_FORMULA_IDS = {
   "C3":   [],
 };
 
-// Formules actives par défaut : niveau le plus bas (C1/1)
-const DEFAULT_SELECTED = new Set(NIVEAU_FORMULA_IDS["C1/1"]);
+// Formules actives par défaut : C1/1 sans les 4 doubles croches (binaire seul, cf. DEFAULT_GROUPES)
+const DEFAULT_SELECTED = new Set(NIVEAU_FORMULA_IDS["C1/1"].filter(id => id !== "bin_ssss"));
+const DEFAULT_GROUPES  = ["binary"];
 
 // ─── Générateur aléatoire temps par temps ────────────────────────────────────
-function generateMeasure(timeSig, formulaPool) {
+function generateMeasure(timeSig, formulaPool, noRestOnFirstBeat = false) {
   const isCompound = timeSig === "12/8";
   const group      = isCompound ? "ternary" : "binary";
   const numBeats   = 4;
@@ -105,7 +106,12 @@ function generateMeasure(timeSig, formulaPool) {
     const pool2 = remaining >= 2
       ? formulaPool.filter(f => f.group === group && f.beats === 2)
       : [];
-    const candidates = [...pool1, ...pool2];
+    let candidates = [...pool1, ...pool2];
+    // C1/1 : le premier temps est toujours joué (pas de silence en tête de mesure)
+    if (noRestOnFirstBeat && beat === 0) {
+      const joues = candidates.filter(f => !f.figs[0]?.rest);
+      if (joues.length > 0) candidates = joues;
+    }
 
     if (candidates.length === 0) {
       const fallback = isCompound ? { ...qd } : { ...q };
@@ -119,6 +125,18 @@ function generateMeasure(timeSig, formulaPool) {
     chosen.figs.forEach(f => figs.push({ ...f }));
     formulaSlots.push({ formula: chosen, startBeat: beat, beats: chosen.beats });
     beat += chosen.beats;
+  }
+
+  // Jamais de mesure sans note jouée
+  if (!figs.some(f => !f.rest)) {
+    const fb = isCompound ? { ...qd } : { ...q };
+    figs.splice(0, figs.length, fb);
+    formulaSlots.splice(0, formulaSlots.length, { formula: null, startBeat: 0, beats: 1 });
+    // complète les 3 temps restants avec le fallback
+    for (let b = 1; b < numBeats; b++) {
+      figs.push({ ...fb });
+      formulaSlots.push({ formula: null, startBeat: b, beats: 1 });
+    }
   }
 
   return { timeSig, name: "Aléatoire", figs, formulaSlots };
@@ -305,6 +323,8 @@ function TapDiagnostics({ beatMs, analysis }) {
 // Probabilité de tirer une mesure binaire quand les deux groupes sont disponibles.
 // 0.7 = 70% binaire / 30% ternaire. Modifier pour ajuster l'équilibre.
 const BINARY_PROBABILITY = 0.7;
+// Garde-fou : jamais de NaN/Infinity dans les scores (mesure sans note, division par zéro…)
+const safeInt = n => (Number.isFinite(n) ? n : 0);
 
 const REVEAL_BONUS = { 1:0, 2:10, 3:20, 4:50 };
 const ACTIVITIES   = [
@@ -800,6 +820,19 @@ export default function RythmApp() {
     const s = loadSettings();
     return s.selectedFormulas ? new Set(s.selectedFormulas) : DEFAULT_SELECTED;
   });
+  // Groupes rythmiques actifs : binaire et/ou ternaire (jamais aucun). Défaut : binaire seul ;
+  // réglages déjà sauvegardés sans ce champ → les deux (comportement antérieur).
+  const [groupes, setGroupes] = useState(() => {
+    const st = loadSettings();
+    if (Array.isArray(st.groupes) && st.groupes.length > 0) return st.groupes;
+    return st.selectedFormulas ? ["binary","ternary"] : DEFAULT_GROUPES;
+  });
+  const toggleGroupe = useCallback(g => {
+    setGroupes(prev => {
+      if (!prev.includes(g)) return [...prev, g];
+      return prev.length > 1 ? prev.filter(x => x !== g) : prev; // au moins un groupe
+    });
+  }, []);
   const [activity,        setActivity]        = useState(1);
 
   // Tempo
@@ -967,11 +1000,12 @@ export default function RythmApp() {
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify({
         selectedFormulas: [...selectedFormulas],
+        groupes,
         tempoMode, bpmFixed, bpmMin, bpmMax,
         revealBeat, inputMode, flashOffsetMs, readUnit,
       }));
     } catch {}
-  }, [selectedFormulas, tempoMode, bpmFixed, bpmMin, bpmMax, revealBeat, inputMode, flashOffsetMs, readUnit]);
+  }, [selectedFormulas, groupes, tempoMode, bpmFixed, bpmMin, bpmMax, revealBeat, inputMode, flashOffsetMs, readUnit]);
 
   // ── Gestion formules / niveaux ─────────────────────────────────────────────
   const toggleFormula = useCallback(id => {
@@ -1399,15 +1433,16 @@ export default function RythmApp() {
   }, [tapBeep]);
 
   const randomPattern = useCallback(() => {
-    const pool = formulaCatalog.filter(f => selectedFormulas.has(f.id));
+    const pool = formulaCatalog.filter(f => selectedFormulas.has(f.id) && groupes.includes(f.group));
     if (pool.length === 0) return { timeSig:"4/4", name:"Noire × 4", figs:[q,q,q,q] };
     const hasBinary  = pool.some(f => f.group === "binary");
     const hasTernary = pool.some(f => f.group === "ternary");
     let timeSig = "4/4";
     if (hasBinary && hasTernary) timeSig = Math.random() < BINARY_PROBABILITY ? "4/4" : "12/8";
     else if (hasTernary)         timeSig = "12/8";
-    return generateMeasure(timeSig, pool);
-  }, [selectedFormulas, formulaCatalog]);
+    const c11 = deriveNiveau(selectedFormulas, niveauOrder, niveauFormulaIds) === "C1/1";
+    return generateMeasure(timeSig, pool, c11);
+  }, [selectedFormulas, groupes, formulaCatalog, niveauOrder, niveauFormulaIds]);
 
   const actualBpm = useCallback(() => {
     if (tempoMode === "fixed") return bpmFixed;
@@ -1723,11 +1758,11 @@ export default function RythmApp() {
       });
       setScores(s);
       const totalNotePts = s.reduce((acc, x) => acc + x.pts, 0);
-      const perNoteAvg   = totalNotePts / (playable.length * 100);
+      const perNoteAvg   = playable.length > 0 ? totalNotePts / (playable.length * 100) : 0;
       const bonus  = REVEAL_BONUS[revealBeat] / 100;
       const extremeMult = extremeMode ? 2 : 1;
       setScoreWasExtreme(extremeMode);
-      const earnedFinal = Math.round(perNoteAvg * 100 * (1 + bonus) * extremeMult);
+      const earnedFinal = safeInt(Math.round(perNoteAvg * 100 * (1 + bonus) * extremeMult));
       setEarnedPts(earnedFinal);
       setTotalPts(prev => prev + earnedFinal);
       setTapAnalysis(null); // pas de diagnostics sous le seuil
@@ -1775,7 +1810,7 @@ export default function RythmApp() {
     setScoreWasExtreme(extremeMode);
     // Plafond 100 pts par exercice (× bonus révélation × mode extrême), pour rester aligné
     // avec act 3/4/5 et avec les autres modules. Avant : ×playableCount (4-8× trop élevé).
-    const earnedFinal = Math.round(combinedTotal * 100 * (1 + bonus) * extremeMult);
+    const earnedFinal = safeInt(Math.round(combinedTotal * 100 * (1 + bonus) * extremeMult));
     setEarnedPts(earnedFinal);
     setTotalPts(prev => prev + earnedFinal);
 
@@ -2105,6 +2140,16 @@ export default function RythmApp() {
 
               {open && key==="niveau" && (
                 <div style={{ padding:'12px 14px 4px' }}>
+                  <div style={{ display:'flex', gap:6, marginBottom:10 }}>
+                    {[["binary","Binaire"],["ternary","Ternaire"]].map(([g,lbl]) => {
+                      const on = groupes.includes(g);
+                      return (
+                        <button key={g} onClick={() => toggleGroupe(g)} aria-pressed={on}
+                          style={{ flex:1, padding:'10px 0', minHeight:44, borderRadius:12, border:'none', background: on ? '#4A6CF7' : 'var(--surface-2)', color: on ? '#fff' : 'var(--text-muted)', fontSize:12, fontWeight:700, cursor:'pointer' }}
+                        >{lbl}</button>
+                      );
+                    })}
+                  </div>
                   <div style={{ display:'flex', flexWrap:'wrap', gap:6, marginBottom:10 }}>
                     {niveauOrder.map(niveau => {
                       const active = isNiveauActif(niveau);
@@ -2412,7 +2457,7 @@ export default function RythmApp() {
   // Toutes activités : max théorique = 100 pts × bonus révélation × mode extrême.
   // (Avant : act 1/2 × playableCount → 4-8× plus que les autres.)
   const maxPts        = activity === 5 ? 100 : Math.round(100 * bonusMult * (scoreWasExtreme ? 2 : 1));
-  const pct           = maxPts ? Math.round((earnedPts / maxPts) * 100) : 0;
+  const pct           = maxPts ? safeInt(Math.round((earnedPts / maxPts) * 100)) : 0;
   const medal         = pct >= 90 ? "🥇" : pct >= 70 ? "🥈" : pct >= 50 ? "🥉" : "🎯";
 
   // Act 5 : figures posées + conformité de la mesure (pour l'indicateur live et la validation)
@@ -2856,8 +2901,10 @@ export default function RythmApp() {
               className="w-full bg-surface border border-app rounded-2xl p-4 text-center"
               onPointerDown={e => e.stopPropagation()}
             >
-              <div className="text-4xl">{medal}</div>
-              <div className="text-3xl font-black mt-0.5">{pct}%</div>
+              <div style={{ fontSize:72, lineHeight:1.1 }}>{medal}</div>
+              {(pattern?.figs ?? []).filter(f => !f.rest).length >= 6 && (
+                <div className="text-sm font-bold text-app-muted mt-0.5">{pct}%</div>
+              )}
               <div className="text-xs text-app-muted mb-2.5">{earnedPts} / {maxPts} pts</div>
               <div className="flex flex-wrap gap-1.5 justify-center">
                 {scores.map((s,i) => (

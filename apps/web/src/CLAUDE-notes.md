@@ -26,6 +26,10 @@ Tout sous `src/modules/notes/`. **Fonctions pures** (`.ts`) séparées de l'UI (
 | `NotesStaff.tsx` | VexFlow pré-rendu **une passe** (têtes noires à hampes) ; curseur + couleur des têtes sur manip SVG directe, **sans re-render** entre items. |
 | `NotesPage.tsx` | Orchestrateur : machine d'états, **RT depuis la peinture** (rAF), boucle 3 phases, son APRÈS réponse, persistance. |
 
+| `clarinette.ts` | Progression Clarinette (**DEV**, `clarinetEnabled` dans NotesPage) : 5 niveaux Repères (do3 mi3 sol3) · Extension (mi2→si3) · Aigu (si3→do5) · Suraigu (do5→sol5) · Fluidité (mi2→sol5), clef de Sol. Données = `CLARINET_LEVELS`. Promotion prod : retirer `IS_DEV`. |
+
+Défaut Perso clef de Sol : sol2 → si3 (`DEFAULT_CLEF_RANGES`).
+
 ## Phases (§7)
 
 P0 Repères (item isolé, sans chrono, noms visibles) → P1 Extension (ambitus élargi, chrono affiché,
