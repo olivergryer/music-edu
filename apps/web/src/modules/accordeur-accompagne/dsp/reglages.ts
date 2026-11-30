@@ -67,7 +67,8 @@ export function appliquerReglage(p: Planning, entree: number, role: string, r: R
 export function remplacerAPartirDe(ancien: Planning, nouveau: Planning, tCoupure: number): Planning {
   const garde = ancien.evenements
     .filter(e => e.tDebut < tCoupure)
-    .map(e => (e.tFin > tCoupure ? { ...e, tFin: tCoupure } : e))
+    // une voix liée à l'événement suivant (note commune) ne doit pas rester sans relâchement si cet événement est remplacé
+    .map(e => (e.tFin > tCoupure - 1e-9 ? { ...e, tFin: Math.min(e.tFin, tCoupure), voix: e.voix.map(v => (v.lieApres ? { ...v, lieApres: false } : v)) } : e))
   const suite = nouveau.evenements.filter(e => e.tDebut >= tCoupure - 1e-9)
   const clics = [...(ancien.clics ?? []).filter(c => c.t < tCoupure), ...(nouveau.clics ?? []).filter(c => c.t >= tCoupure)]
   return { ...nouveau, latenceBoucleMs: ancien.latenceBoucleMs, evenements: [...garde, ...suite], clics }

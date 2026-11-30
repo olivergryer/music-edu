@@ -2,7 +2,7 @@
 // Reprise de l'Accordeur d'origine (courbe de cents par note, échelle ±50 ¢, ligne à 0 ¢),
 // ici contre l'accord en vigueur et tracée en direct.
 
-import type { ContexteAnnotation, NoteAnnotee } from './annotation.ts'
+import { hzSansDerive, type ContexteAnnotation, type NoteAnnotee } from './annotation.ts'
 import { classerNote } from './references.ts'
 import { sonsDeLEntree, type SonJoue } from './realisation.ts'
 
@@ -10,9 +10,9 @@ export interface PointHauteur { t: number; hz: number | null }
 export const ECHELLE_SPARK_CENTS = 50
 
 /** Écart signé d'une fréquence contre l'accord de l'entrée, comme `annoterNote`. */
-export function fabriqueEcarts(c: ContexteAnnotation): (hz: number, entree: number) => number {
+export function fabriqueEcarts(c: ContexteAnnotation): (hz: number, entree: number, t?: number) => number {
   const cache = new Map<number, { sons: SonJoue[]; tonique: number }>()
-  return (hz, entree) => {
+  return (hz, entree, t) => {
     const idx = c.phrase.entrees[entree] ? entree : 0
     let m = cache.get(idx)
     if (!m) {
@@ -20,7 +20,7 @@ export function fabriqueEcarts(c: ContexteAnnotation): (hz: number, entree: numb
       m = { sons: sonsDeLEntree(e, c.real.get(idx)!, c.diapason, c.tempUser), tonique: e.tonalite.tonique }
       cache.set(idx, m)
     }
-    return classerNote(hz, m.sons, m.tonique, c.ref, c.diapason, c.tempUser).ecart
+    return classerNote(t === undefined ? hz : hzSansDerive(hz, c.planning, t), m.sons, m.tonique, c.ref, c.diapason, c.tempUser).ecart
   }
 }
 
@@ -59,7 +59,7 @@ export function calculerSegments(pieces: readonly PieceSpark[], pts: readonly Po
     let prec: { x: number; y: number } | null = null
     for (const q of pointsEntre(pts, t0, t1)) {
       if (q.hz === null) { prec = null; continue }
-      const e = ecart(q.hz, p.note.entree)
+      const e = ecart(q.hz, p.note.entree, q.t)
       const cl = Math.max(-ECHELLE_SPARK_CENTS, Math.min(ECHELLE_SPARK_CENTS, e))
       const x = g.X0 + (dBeat(q.t) - p.tour * g.nSlots) * g.LS
       const y = g.zero - (cl / ECHELLE_SPARK_CENTS) * g.demiHauteur

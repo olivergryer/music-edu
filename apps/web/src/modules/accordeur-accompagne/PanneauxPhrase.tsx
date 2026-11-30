@@ -133,6 +133,18 @@ export function FeuilleReglages({ reg, pageReg, onChange, latenceMs, seg, nouvea
         <p style={titreSection}>Annulation d’écho du micro</p>
         <div style={rangee}>{echo.map(([k, l]) => <button key={k} style={pastille(pageReg.echo === k)} onClick={() => onChange({ echo: k })}>{l}</button>)}</div>
         <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '4px 0 0' }}>Auto : activée sur iPhone et iPad, désactivée ailleurs. Activée sur ordinateur, elle peut effacer ton jeu.</p>
+        <p style={titreSection}>Notes communes entre deux accords</p>
+        <div style={rangee}>
+          {([['role', 'Ré-accordées'], ['glisse', 'Glissées'], ['pivot', 'Pivot']] as const).map(([k, l]) => (
+            <button key={k} style={pastille(pageReg.pivot === k)} onClick={() => onChange({ pivot: k })}>{l}</button>
+          ))}
+        </div>
+        <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '4px 0 0' }}>
+          {pageReg.pivot === 'role' && 'Une note gardée d’un accord à l’autre prend l’accordage de son nouveau rôle et est ré-attaquée (le son saute de quelques ¢ à 30 ¢).'}
+          {pageReg.pivot === 'glisse' && 'Une note gardée d’un accord à l’autre n’est pas ré-attaquée : sa hauteur glisse en 60 ms vers l’accordage de son nouveau rôle. Pas de dérive.'}
+          {pageReg.pivot === 'pivot' && 'Une note gardée d’un accord à l’autre garde exactement sa hauteur et le nouvel accord s’accorde sur elle : intervalles purs, mais la tonique dérive de proche en proche (remise à zéro au début de la phrase).'}
+          {' '}Pris en compte au prochain départ.
+        </p>
         <SectionSegmentation seg={seg} />
         <SectionNouveau nouveau={nouveau} />
         <p style={titreSection}>Réglages de l’Accordeur (partagés)</p>

@@ -26,7 +26,11 @@ Tout sous `src/modules/notes/`. **Fonctions pures** (`.ts`) séparées de l'UI (
 | `NotesStaff.tsx` | VexFlow pré-rendu **une passe** (têtes noires à hampes) ; curseur + couleur des têtes sur manip SVG directe, **sans re-render** entre items. |
 | `NotesPage.tsx` | Orchestrateur : machine d'états, **RT depuis la peinture** (rAF), boucle 3 phases, son APRÈS réponse, persistance. |
 
-| `clarinette.ts` | Progression Clarinette (**DEV**, `clarinetEnabled` dans NotesPage) : 5 niveaux Repères (do3 mi3 sol3) · Extension (mi2→si3) · Aigu (si3→do5) · Suraigu (do5→sol5) · Fluidité (mi2→sol5), clef de Sol. Données = `CLARINET_LEVELS`. Promotion prod : retirer `IS_DEV`. |
+| `clarinette.ts` | Progression Clarinette (**prod**) : 6 niveaux Repères (do3 mi3 sol3) · Médium (sol2→si3) · Grave (mi2→do3) · Aigu (si3→do5) · Suraigu (do5→sol5) · Fluidité (mi2→sol5), clef de Sol. Données = `CLARINET_LEVELS`. |
+| `noteColors.ts` | `NOTE_COLORS` (palette de l'affiche de classe : do rouge, ré orange, mi jaune, fa vert, sol vert foncé, la indigo, si framboise) — source unique portée + roue + clavier. |
+| `piano.ts` / `PianoKeyboard.tsx` | Clavier de saisie 1 ou 2 octaves Do→Do (loupe), réponse indépendante de l'octave, noires décoratives. |
+
+**Méthode de saisie** (`notes_wheelmode`) : `drag` (roue glissée) · `fixed` (7 bulles rondes séparées, rayon adaptatif, collées sous la portée — `bubbleGeometry`) · `piano`. Option « Couleur des notes » reprise sur roue et clavier.
 
 Défaut Perso clef de Sol : sol2 → si3 (`DEFAULT_CLEF_RANGES`).
 

@@ -6,6 +6,7 @@
 import { JUST_RATIOS_CENTS } from '../../accordeurUtils.js'
 import { disposition, dispositionLibre, placer } from '../harmonie/dispositions.ts'
 import { creerAccord } from '../harmonie/types.ts'
+import { conduireLesVoix, type AccordACabler, type Hauteurs } from './conduiteVoix.ts'
 import {
   estHorsTonalite, fondamentaleRelative, nbSons, QUALITES, ROLES,
 } from './qualites.ts'
@@ -57,7 +58,13 @@ export function realiserEntree(e: EntreeSlot, basseCible: number = BASSE_INITIAL
     disp = dispositionLibre(sons, e.renversement, doublureLibre(e.qualite, e.renversement))
   }
   const hauteurs = placer(disp, tonique + disp.basse, basseCible)
+  return realisationDeHauteurs(e, hauteurs, registre)
+}
 
+/** Rôles, intervalles et doublure d'une disposition [basse, ténor, alto, soprano] (hauteurs avant registre). */
+function realisationDeHauteurs(e: EntreeSlot, hauteurs: readonly number[], registre: number): Realisation {
+  const iv = QUALITES[e.qualite].intervalles
+  const fondamentalePc = (e.tonalite.tonique + fondamentaleRelative(e.tonalite.mode, e.degre)) % 12
   const vus = new Set<number>()
   const voix: VoixReelle[] = hauteurs.map((midi) => {
     const intervalle = (((midi - fondamentalePc) % 12) + 12) % 12
@@ -70,15 +77,37 @@ export function realiserEntree(e: EntreeSlot, basseCible: number = BASSE_INITIAL
   return { voix, basse: hauteurs[0], fondamentalePc }
 }
 
-/** Réalise toute la phrase : la basse de chaque entrée se place près de la précédente. */
+/**
+ * Le dernier accord est une tonique précédée d'une dominante ou d'une sensible (V, V7, vii°) : cadence parfaite,
+ * on veut la tonique au soprano. Retourne sa classe de hauteur, sinon null.
+ */
+function toniqueAuSoprano(p: Phrase, indices: number[], n: number): number | null {
+  if (n < 1 || n !== indices.length - 1) return null
+  const dernier = p.entrees[indices[n]], avant = p.entrees[indices[n - 1]]
+  if (dernier.degre !== 1 || (avant.degre !== 5 && avant.degre !== 7)) return null
+  return dernier.tonalite.tonique % 12
+}
+
+/**
+ * Réalise toute la phrase avec conduite de voix : les dispositions de tous les accords sont choisies
+ * ensemble pour que les voix bougent peu (voir `conduiteVoix.ts`). Les classes de hauteur et la basse
+ * de chaque accord sont celles de `realiserEntree`.
+ */
 export function realiserPhrase(p: Phrase): Map<number, Realisation> {
+  const indices = indicesEntrees(p)
+  const neutres = indices.map((i) => realiserEntree(p.entrees[i], BASSE_INITIALE, 0))
+  const accords: AccordACabler[] = neutres.map((r, n) => {
+    const h = r.voix.map((v) => v.midi)
+    return {
+      basse: ((h[0] % 12) + 12) % 12,
+      superieures: [h[1] % 12, h[2] % 12, h[3] % 12] as [number, number, number],
+      reference: h as unknown as Hauteurs,
+      sopranoImpose: toniqueAuSoprano(p, indices, n),
+    }
+  })
+  const dispositions = conduireLesVoix(accords)
   const res = new Map<number, Realisation>()
-  let basse = BASSE_INITIALE
-  for (const i of indicesEntrees(p)) {
-    const r = realiserEntree(p.entrees[i], basse, p.registre)
-    res.set(i, r)
-    basse = r.basse
-  }
+  indices.forEach((i, n) => res.set(i, realisationDeHauteurs(p.entrees[i], dispositions[n], p.registre)))
   return res
 }
 

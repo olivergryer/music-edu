@@ -5,14 +5,17 @@
 //     la roue apparaît, sélection par ANGLE (contact→drag), validation au pointerup.
 //     Angle TOUJOURS calculé depuis le point de contact, jamais depuis le centre
 //     d'affichage (qui peut être décalé pour tenir à l'écran près des bords).
-//   • 'fixed' : cadran FIXE affiché en permanence, noms toujours visibles, CLIC
-//     SIMPLE sur le secteur du bon nom. Aide maximale (ignore l'étayage de phase).
+//   • 'fixed' : 7 BULLES rondes séparées, affichées en permanence, noms toujours
+//     visibles, CLIC SIMPLE sur la bulle. Zones d'appui disjointes (jamais deux
+//     notes limitrophes) ; rayon ADAPTATIF à l'écran, cadran collé sous la portée.
+//     Aide maximale (ignore l'étayage de phase).
 //
 // Haptique Android capability-gated. `onHover` remonte le nom courant (mode drag).
 
 import { useEffect, useRef, useState } from 'react'
 import { NOTE_NAMES, type Etayage, type NoteName } from './types.ts'
 import { noteNameFromVector, sectorCenterAngle, DEFAULT_DEAD_RADIUS_PX, SECTOR_DEG } from './wheelGeometry.ts'
+import { NOTE_COLORS, textOnNote } from './noteColors.ts'
 
 export const NOTE_LABELS: Record<NoteName, string> = {
   do: 'Do', re: 'Ré', mi: 'Mi', fa: 'Fa', sol: 'Sol', la: 'La', si: 'Si',
@@ -31,15 +34,17 @@ interface Props {
   onGestureStart?: () => void
   radiusPx?: number
   deadRadiusPx?: number
-  /** Mode fixe : y au-dessous duquel centrer le cadran (sous la portée). */
+  /** Mode fixe : y sous lequel poser le cadran (sous la portée). */
   fixedTop?: number
+  /** Couleur des notes active : réutilise les couleurs de la portée sur la roue. */
+  coloriser?: boolean
 }
 
 const CAN_VIBRATE = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function'
 
 export default function RadialWheel({
   mode = 'drag', etayage, onSelect, onHover, onGestureStart,
-  radiusPx = 118, deadRadiusPx = DEFAULT_DEAD_RADIUS_PX, fixedTop = 0,
+  radiusPx = 118, deadRadiusPx = DEFAULT_DEAD_RADIUS_PX, fixedTop = 0, coloriser = false,
 }: Props) {
   const bandRef = useRef<HTMLDivElement>(null)
   const originRef = useRef<{ x: number; y: number } | null>(null)  // point de contact (angle)
@@ -67,18 +72,24 @@ export default function RadialWheel({
     return { x: e.clientX - rect.left, y: e.clientY - rect.top }
   }
 
-  // ── Mode FIXE : cadran permanent, clic simple ────────────────────────────────
-  // Centré dans l'espace SOUS la portée (fixedTop) pour ne pas la recouvrir.
-  const fixedZoneTop = Math.min(fixedTop, bandSize.h - 2 * (radiusPx + 8))
+  // ── Mode FIXE : bulles rondes séparées, clic simple ──────────────────────────
+  // Rayon extérieur ADAPTATIF : borné par la largeur et par la hauteur dispo sous
+  // la portée (iPad : plus grand ; petit téléphone : plus petit, jamais < 100).
+  // Le cadran est collé sous la portée (fixedTop + marge), pas centré dans le vide.
+  const availH = bandSize.h - fixedTop - 16
+  const fixedR = Math.max(100, Math.min(230, bandSize.w / 2 - 10, availH / 2))
+  const fixedGeo = bubbleGeometry(fixedR)
   const fixedCenter = {
     x: bandSize.w / 2,
-    y: Math.min(Math.max((fixedZoneTop + bandSize.h) / 2, radiusPx + 8), Math.max(radiusPx + 8, bandSize.h - radiusPx - 8)),
+    y: Math.max(fixedR + 8, Math.min(fixedTop + fixedR + 12, bandSize.h - fixedR - 8)),
   }
   const fixedSectorAt = (p: { x: number; y: number }): number | null => {
-    const dx = p.x - fixedCenter.x, dy = p.y - fixedCenter.y
-    if (Math.hypot(dx, dy) > radiusPx) return null            // tap hors du cadran
-    const name = noteNameFromVector(dx, dy, deadRadiusPx)     // null en zone morte
-    return name == null ? null : NOTE_NAMES.indexOf(name)
+    for (let i = 0; i < NOTE_NAMES.length; i++) {
+      const c = sectorCenterAngle(i)
+      const bx = fixedCenter.x + fixedGeo.ring * Math.cos(c), by = fixedCenter.y + fixedGeo.ring * Math.sin(c)
+      if (Math.hypot(p.x - bx, p.y - by) <= fixedGeo.bubble) return i  // la bulle seule : pas de zone limitrophe
+    }
+    return null
   }
 
   if (mode === 'fixed') {
@@ -104,8 +115,7 @@ export default function RadialWheel({
         onPointerCancel={() => setActiveSector(null)}
         style={{ position: 'absolute', inset: 0, touchAction: 'none', userSelect: 'none', background: 'transparent', cursor: 'pointer' }}>
         {bandSize.h > 0 && (
-          <Wheel cx={fixedCenter.x} cy={fixedCenter.y} r={radiusPx} deadR={deadRadiusPx}
-            active={activeSector} labelOpacity={1} />
+          <Bubbles cx={fixedCenter.x} cy={fixedCenter.y} r={fixedR} active={activeSector} coloriser={coloriser} />
         )}
       </div>
     )
@@ -177,14 +187,54 @@ export default function RadialWheel({
       )}
       {displayCenter && (
         <Wheel cx={displayCenter.x} cy={displayCenter.y} r={radiusPx} deadR={deadRadiusPx}
-          active={activeSector} labelOpacity={labelOpacity} />
+          active={activeSector} labelOpacity={labelOpacity} coloriser={coloriser} />
       )}
     </div>
   )
 }
 
-function Wheel({ cx, cy, r, deadR, active, labelOpacity }: {
-  cx: number; cy: number; r: number; deadR: number; active: number | null; labelOpacity: number
+// Géométrie des bulles pour un rayon extérieur r : les 7 bulles s'inscrivent dans r,
+// avec un petit jeu entre voisines (≈ 8 % du rayon) pour des zones d'appui disjointes.
+export function bubbleGeometry(r: number): { ring: number; bubble: number } {
+  const k = Math.sin(Math.PI / 7) * 0.92          // rayon de bulle / rayon de l'anneau
+  const ring = r / (1 + k)
+  return { ring, bubble: ring * k }
+}
+
+function Bubbles({ cx, cy, r, active, coloriser }: {
+  cx: number; cy: number; r: number; active: number | null; coloriser: boolean
+}) {
+  const { ring, bubble } = bubbleGeometry(r)
+  return (
+    <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}>
+      <circle cx={cx} cy={cy} r={r} fill="rgba(124,58,237,0.06)" />
+      {NOTE_NAMES.map((name, i) => {
+        const isActive = i === active
+        const c = sectorCenterAngle(i)
+        const x = cx + ring * Math.cos(c), y = cy + ring * Math.sin(c)
+        const col = NOTE_COLORS[name]
+        return (
+          <g key={name}>
+            <circle cx={x} cy={y} r={isActive ? bubble * 1.06 : bubble}
+              fill={coloriser ? col : (isActive ? 'rgba(124,58,237,0.35)' : 'var(--surface-2)')}
+              stroke={isActive ? ACCENT : (coloriser ? 'rgba(0,0,0,0.25)' : 'var(--border-c)')}
+              strokeWidth={isActive ? 4 : 1.5}
+              opacity={coloriser && active != null && !isActive ? 0.8 : 1} />
+            <text x={x} y={y} textAnchor="middle" dominantBaseline="central"
+              fontSize={bubble * (isActive ? 0.62 : 0.54)} fontWeight={isActive ? 800 : 700}
+              fill={coloriser ? textOnNote(name) : 'var(--text)'}
+              style={{ fontFamily: "'Poppins', sans-serif" }}>
+              {NOTE_LABELS[name]}
+            </text>
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
+function Wheel({ cx, cy, r, deadR, active, labelOpacity, coloriser }: {
+  cx: number; cy: number; r: number; deadR: number; active: number | null; labelOpacity: number; coloriser: boolean
 }) {
   const half = (SECTOR_DEG * Math.PI) / 180 / 2
 
@@ -203,7 +253,8 @@ function Wheel({ cx, cy, r, deadR, active, labelOpacity }: {
       {NOTE_NAMES.map((name, i) => {
         const isActive = i === active
         return <path key={name} d={wedge(i)}
-          fill={isActive ? 'rgba(124,58,237,0.32)' : 'transparent'}
+          fill={coloriser ? NOTE_COLORS[name] : (isActive ? 'rgba(124,58,237,0.32)' : 'transparent')}
+          fillOpacity={coloriser ? (isActive ? 0.95 : 0.55) : 1}
           stroke={isActive ? ACCENT : 'var(--border-c)'} strokeWidth={isActive ? 2 : 1} />
       })}
 
@@ -218,7 +269,7 @@ function Wheel({ cx, cy, r, deadR, active, labelOpacity }: {
         return (
           <text key={`t-${name}`} x={x} y={y} textAnchor="middle" dominantBaseline="central"
             fontSize={isActive ? 30 : 18} fontWeight={isActive ? 800 : 600}
-            fill={isActive ? '#fff' : 'var(--text)'} opacity={isActive ? 1 : labelOpacity}
+            fill={coloriser ? textOnNote(name) : (isActive ? '#fff' : 'var(--text)')} opacity={isActive ? 1 : labelOpacity}
             style={{ fontFamily: "'Poppins', sans-serif" }}>
             {NOTE_LABELS[name]}
           </text>

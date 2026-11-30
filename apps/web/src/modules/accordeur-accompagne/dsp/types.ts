@@ -16,6 +16,8 @@ export type Voix = {
   role?: string        // 'F' | '3' | '5' | '7' (accompagnement de phrase)
   muet?: boolean       // son de référence silencieux : exclu de la synthèse ET du modèle d'analyse
   volume?: number
+  lieAvant?: boolean   // note commune tenue depuis l'événement précédent : pas de rampe d'attaque pour cette voix
+  lieApres?: boolean   // … et poursuivie dans l'événement suivant : pas de rampe de relâchement
 }
 export type Formule = 'tenu' | 'blanche' | 'noire' | 'croche' | 'clignotant'
 export type Accordage = 'juste' | 'tempere' | 'utilisateur'
@@ -31,6 +33,7 @@ export type EvenementAccord = {
   continuiteAvant?: boolean                  // pas de rampe d'attaque (suite d'un événement coupé par un réglage)
   continuiteApres?: boolean                  // pas de rampe de relâchement
   glissS?: number                            // durée de la transition des partiels (freqDe/ampDe)
+  decalageCents?: number                     // dérive de l'accord par rapport à son accordage (mode « pivot »), 0 si absent
 }
 export type Planning = {
   sampleRate: number

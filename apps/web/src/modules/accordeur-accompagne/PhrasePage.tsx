@@ -26,7 +26,7 @@ import { entreesVoisines } from './corrections.ts'
 import { DECALAGE_MAX_MS, PAS_DECALAGE_MS } from './decalage.ts'
 import PorteeLive, { HAUTEUR_PORTEE, calculerTetes, largeurPrefixe, type TeteAffichee } from './PorteeLive.tsx'
 import { realiserPhrase } from './realisation.ts'
-import { ecrire, estIPhone, lireReglagesAccordeur, lireReglagesPage, type ReglagesPage } from './reglagesLocaux.ts'
+import { ecrire, estIPhone, lirePrefsLecture, lireReglagesAccordeur, lireReglagesPage, memoriserPrefsLecture, type ReglagesPage } from './reglagesLocaux.ts'
 import { NEUTRE, ORANGE, carte, pastille } from './stylesAcc.ts'
 import { useRaf } from './useRaf.ts'
 import { useReglagesNouveau } from './useReglagesNouveau.ts'
@@ -43,7 +43,7 @@ export default function PhrasePage() {
   const majPage = useCallback((p: Partial<ReglagesPage>) => {
     setPageReg(r => {
       const n = { ...r, ...p }
-      ecrire('acc_cle', n.cle); ecrire('acc_affichage', n.affichage); ecrire('acc_vue_accord', n.vueAccord); ecrire('acc_echo', n.echo); ecrire('acc_install_vu', n.installVu ? '1' : '0'); ecrire('acc_moteur', n.moteur)
+      ecrire('acc_cle', n.cle); ecrire('acc_affichage', n.affichage); ecrire('acc_vue_accord', n.vueAccord); ecrire('acc_echo', n.echo); ecrire('acc_install_vu', n.installVu ? '1' : '0'); ecrire('acc_moteur', n.moteur); ecrire('acc_pivot', n.pivot)
       return n
     })
   }, [])
@@ -52,7 +52,11 @@ export default function PhrasePage() {
   const [perso, setPerso] = useState<Phrase[]>(chargerPhrases)
   const [courante, setCourante] = useState<string>(() => chargerPhraseCourante() ?? PHRASES_FOURNIES[0].id)
   const toutes = useMemo(() => [...PHRASES_FOURNIES, ...perso], [perso])
-  const phrase = toutes.find(p => p.id === courante) ?? PHRASES_FOURNIES[0]
+  const phraseChoisie = toutes.find(p => p.id === courante) ?? PHRASES_FOURNIES[0]
+  // boucle et volume sont des réglages de la page : ils ne dépendent pas de la phrase choisie
+  const [prefs, setPrefs] = useState(lirePrefsLecture)
+  const majPrefs = useCallback((m: Partial<typeof prefs>) => setPrefs(r => { const n = { ...r, ...m }; memoriserPrefsLecture(n); return n }), [])
+  const phrase = useMemo(() => ({ ...phraseChoisie, boucle: prefs.boucle, volume: prefs.volume }), [phraseChoisie, prefs])
   const lectureSeule = PHRASES_FOURNIES.some(p => p.id === phrase.id)
 
   const enregistrer = useCallback((liste: Phrase[]) => { setPerso(liste); sauverPhrases(liste) }, [])
@@ -80,7 +84,7 @@ export default function PhrasePage() {
 
   const seg = useReglagesSegmentation()
   const nouveau = useReglagesNouveau()
-  const session = useSession(reg, pageReg.echo, pageReg.moteur, seg.reglages, nouveau.reglages)
+  const session = useSession(reg, pageReg.echo, pageReg.moteur, seg.reglages, nouveau.reglages, pageReg.pivot)
   const [slotOuvert, setSlotOuvert] = useState<number | null>(null)
   const [slotSel, setSlotSel] = useState<number | null>(null)
   const [mention, setMention] = useState<string | null>(null)
@@ -331,10 +335,10 @@ export default function PhrasePage() {
         etat={session.etat} onJouer={jouer} onArreter={arreter}
         tempo={phrase.tempo} onTempo={t => changer({ ...phrase, tempo: t })}
         mode={pageReg.affichage} onMode={m => { if (!joue) majPage({ affichage: m }) }}
-        boucle={phrase.boucle} onBoucle={b => changer({ ...phrase, boucle: b })}
+        boucle={phrase.boucle} onBoucle={b => majPrefs({ boucle: b })}
         decompte={phrase.decompte === 1} onDecompte={d => changer({ ...phrase, decompte: d ? 1 : 0 })}
         moteur={pageReg.moteur} onMoteur={m => { if (!joue) majPage({ moteur: m }) }}
-        volume={phrase.volume} onVolume={v => { changer({ ...phrase, volume: v }); session.definirVolume(v) }}
+        volume={phrase.volume} onVolume={v => { majPrefs({ volume: v }); session.definirVolume(v) }}
       />
 
       {slotOuvert !== null && (

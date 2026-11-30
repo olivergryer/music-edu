@@ -17,7 +17,9 @@ import ConsigneOverlayRaw, { consigneSeen } from '../../ConsigneOverlay'
 const ConsigneOverlay = ConsigneOverlayRaw as unknown as React.ComponentType<Record<string, unknown>>
 
 import NotesStaff, { type CellResult } from './NotesStaff.tsx'
-import RadialWheel, { NOTE_LABELS, type WheelMode } from './RadialWheel.tsx'
+import RadialWheel, { NOTE_LABELS } from './RadialWheel.tsx'
+import PianoKeyboard from './PianoKeyboard.tsx'
+import type { PianoOctaves } from './piano.ts'
 import { profileForClef, CLEF_LABELS, type ReadingProfile } from './profiles.ts'
 import { beginnerInstruments, getInstrument, instrumentClefs } from './instruments.ts'
 import { buildPool, resolveAmbitusStep } from './pool.ts'
@@ -28,7 +30,6 @@ import { flagsToBitmask } from './encode.ts'
 import { noteNameOf, degreeOfName, degreeOf, octaveOf, diatonic } from './diatonic.ts'
 import { isStringInstrument, stringPool, stringDefaultRange } from './strings.ts'
 import { isClarinet, clarinetPool, clarinetLevel, CLARINET_LEVELS, CLARINET_CLEF } from './clarinette.ts'
-import { IS_DEV } from '../../isDev'
 import { mulberry32, type Rng } from './rng.ts'
 import { busMaitre } from '../../lib/busMaitre'
 import {
@@ -65,15 +66,19 @@ function ambitusStepFor(profile: ReadingProfile, phase: Phase): number {
   return phase === 'P0' ? 0 : phase === 'P1' ? Math.min(1, last) : last
 }
 
-// Cordes sélectionnables uniquement en Dev (local + preview).
+// Cordes : disponibles en prod.
 function stringEnabled(id: string): boolean {
-  return IS_DEV && isStringInstrument(id)
+  return isStringInstrument(id)
 }
 
-// Clarinette : Dev uniquement (comme les cordes). Promotion = retirer IS_DEV.
+// Clarinette : disponible en prod.
 function clarinetEnabled(id: string): boolean {
-  return IS_DEV && isClarinet(id)
+  return isClarinet(id)
 }
+
+// Méthode de saisie : roue glissée, roue fixe (bulles) ou clavier de piano.
+type InputMode = 'drag' | 'fixed' | 'piano'
+const INPUT_MODES: [InputMode, string][] = [['drag', 'Roue glissée'], ['fixed', 'Roue fixe'], ['piano', 'Clavier']]
 function instrumentEnabled(id: string): boolean {
   return stringEnabled(id) || clarinetEnabled(id)
 }
@@ -222,7 +227,11 @@ export default function NotesPage() {
   const [stringCfgs, setStringCfgs] = useState<Record<string, CustomCfg>>(loadStringCfgs)
   const [coloriser, setColoriser] = useState(() => LS.get('notes_couleur', '0') === '1')
   const [sonOn, setSonOn] = useState(() => LS.get('notes_son', '1') === '1')
-  const [wheelMode, setWheelMode] = useState<WheelMode>(() => (LS.get('notes_wheelmode', 'fixed') === 'drag' ? 'drag' : 'fixed'))
+  const [wheelMode, setWheelMode] = useState<InputMode>(() => {
+    const v = LS.get('notes_wheelmode', 'fixed')
+    return v === 'drag' || v === 'piano' ? v : 'fixed'
+  })
+  const [kbdOctaves, setKbdOctaves] = useState<PianoOctaves>(() => (LS.get('notes_kbd_oct', '1') === '2' ? 2 : 1))
   const [stringStep, setStringStep] = useState<number>(1) // sous-phase Extension cordes (1..3)
   const [clarLevel, setClarLevel] = useState<number>(0)    // niveau clarinette (index CLARINET_LEVELS)
   const [sessionClef, setSessionClef] = useState<Clef>('treble') // clef tirée au sort pour la session
@@ -234,6 +243,7 @@ export default function NotesPage() {
   useEffect(() => { LS.set('notes_couleur', coloriser ? '1' : '0') }, [coloriser])
   useEffect(() => { LS.set('notes_son', sonOn ? '1' : '0') }, [sonOn])
   useEffect(() => { LS.set('notes_wheelmode', wheelMode) }, [wheelMode])
+  useEffect(() => { LS.set('notes_kbd_oct', String(kbdOctaves)) }, [kbdOctaves])
   useEffect(() => { LS.set('notes_custom', JSON.stringify(customCfg)) }, [customCfg])
   useEffect(() => { LS.set('notes_stringcfg', JSON.stringify(stringCfgs)) }, [stringCfgs])
 
@@ -602,6 +612,7 @@ export default function NotesPage() {
           coloriser={coloriser} setColoriser={setColoriser}
           sonOn={sonOn} setSonOn={setSonOn}
           wheelMode={wheelMode} setWheelMode={setWheelMode}
+          kbdOctaves={kbdOctaves} setKbdOctaves={setKbdOctaves}
           perNote={payload.perNote ?? {}} perContext={payload.perContext ?? {}}
           onStart={start}
         />
@@ -636,18 +647,32 @@ export default function NotesPage() {
               stringColorId={stringEnabled(instrumentId) ? instrumentId : undefined}
             />
           </div>
-          {/* Roue plein écran, au-dessus (sans cadre), toujours accessible.
-              En mode fixe, le cadran est centré SOUS la portée (fixedTop). */}
-          <div style={{ position: 'absolute', inset: 0, zIndex: 2 }}>
-            <RadialWheel
-              mode={wheelMode}
-              fixedTop={372}
-              etayage={configRef.current?.etayage ?? 'visible'}
-              onSelect={handleAnswer}
-              onHover={setHoverName}
-              onGestureStart={() => setCorrection(null)}
-            />
-          </div>
+          {/* Saisie : clavier de piano sous la portée, ou roue plein écran au-dessus
+              (sans cadre), toujours accessible. En mode fixe, les bulles sont
+              posées SOUS la portée (fixedTop) avec un rayon adapté à l'écran. */}
+          {wheelMode === 'piano' ? (
+            <div style={{ position: 'absolute', top: 372, left: 12, right: 12, zIndex: 2 }}>
+              <PianoKeyboard
+                octaves={kbdOctaves} onOctaves={setKbdOctaves}
+                etayage={configRef.current?.etayage ?? 'visible'}
+                coloriser={coloriser}
+                onSelect={handleAnswer}
+                onGestureStart={() => setCorrection(null)}
+              />
+            </div>
+          ) : (
+            <div style={{ position: 'absolute', inset: 0, zIndex: 2 }}>
+              <RadialWheel
+                mode={wheelMode}
+                fixedTop={372}
+                coloriser={coloriser}
+                etayage={configRef.current?.etayage ?? 'visible'}
+                onSelect={handleAnswer}
+                onHover={setHoverName}
+                onGestureStart={() => setCorrection(null)}
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -664,7 +689,7 @@ export default function NotesPage() {
 }
 
 // ── Écran de configuration ────────────────────────────────────────────────────
-function SetupScreen({ instrumentId, setInstrumentId, availableClefs, activeCfg, setActiveCfg, selectableClefs, phase, setPhase, stringStep, setStringStep, clarLevel, setClarLevel, coloriser, setColoriser, sonOn, setSonOn, wheelMode, setWheelMode, perNote, perContext, onStart }: {
+function SetupScreen({ instrumentId, setInstrumentId, availableClefs, activeCfg, setActiveCfg, selectableClefs, phase, setPhase, stringStep, setStringStep, clarLevel, setClarLevel, coloriser, setColoriser, sonOn, setSonOn, wheelMode, setWheelMode, kbdOctaves, setKbdOctaves, perNote, perContext, onStart }: {
   instrumentId: string; setInstrumentId: (v: string) => void
   availableClefs: Clef[]
   activeCfg: CustomCfg | null; setActiveCfg: (c: CustomCfg) => void; selectableClefs: Clef[]
@@ -673,7 +698,8 @@ function SetupScreen({ instrumentId, setInstrumentId, availableClefs, activeCfg,
   clarLevel: number; setClarLevel: (i: number) => void
   coloriser: boolean; setColoriser: (v: boolean) => void
   sonOn: boolean; setSonOn: (v: boolean) => void
-  wheelMode: WheelMode; setWheelMode: (m: WheelMode) => void
+  wheelMode: InputMode; setWheelMode: (m: InputMode) => void
+  kbdOctaves: PianoOctaves; setKbdOctaves: (o: PianoOctaves) => void
   perNote: PerNoteMap; perContext: PerContextMap
   onStart: () => void
 }) {
@@ -703,12 +729,12 @@ function SetupScreen({ instrumentId, setInstrumentId, availableClefs, activeCfg,
           style={{ width: '100%', minHeight: 44, borderRadius: 10, padding: '0 12px', background: 'var(--surface-2)', color: 'var(--text)', border: '1px solid var(--border-c)' }}>
           <option value={CUSTOM_ID}>Personnalisé</option>
           {beginnerInstruments().map(i => {
-            const on = instrumentEnabled(i.id) // cordes + clarinette activées en Dev seulement
-            return <option key={i.id} value={i.id} disabled={!on}>{i.label}{on ? ' (dev)' : ' (bientôt)'}</option>
+            const on = instrumentEnabled(i.id)
+            return <option key={i.id} value={i.id} disabled={!on}>{i.label}{on ? '' : ' (bientôt)'}</option>
           })}
         </select>
         <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 8 }}>
-          {IS_DEV ? 'Dev : cordes (cordes à vide → doigts) et clarinette (repères → fluidité) activées.' :'Seul le mode Personnalisé est disponible pour l’instant.'}
+          Personnalisé, cordes et clarinette sont disponibles ; les autres instruments arrivent bientôt.
         </div>
       </div>
 
@@ -805,11 +831,11 @@ function SetupScreen({ instrumentId, setInstrumentId, availableClefs, activeCfg,
         </div>
       </div>
 
-      {/* Mode de saisie de la roue. */}
+      {/* Méthode de saisie. */}
       <div style={card}>
-        <div className={label} style={{ marginBottom: 8 }}>Roue de saisie</div>
+        <div className={label} style={{ marginBottom: 8 }}>Méthode de saisie</div>
         <div style={{ display: 'flex', gap: 8 }}>
-          {([['drag', 'Glisser'], ['fixed', 'Fixe']] as [WheelMode, string][]).map(([m, lbl]) => (
+          {INPUT_MODES.map(([m, lbl]) => (
             <button key={m} onClick={() => setWheelMode(m)}
               style={{
                 flex: 1, minHeight: 44, borderRadius: 10, fontSize: 14, fontWeight: 700, cursor: 'pointer',
@@ -821,10 +847,27 @@ function SetupScreen({ instrumentId, setInstrumentId, availableClefs, activeCfg,
             </button>
           ))}
         </div>
+        {wheelMode === 'piano' && (
+          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+            {([1, 2] as PianoOctaves[]).map(o => (
+              <button key={o} onClick={() => setKbdOctaves(o)}
+                style={{
+                  flex: 1, minHeight: 44, borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: 'pointer',
+                  border: `1.5px solid ${kbdOctaves === o ? '#c084fc' : 'var(--border-c)'}`,
+                  background: kbdOctaves === o ? 'rgba(192,132,252,0.15)' : 'var(--surface-2)',
+                  color: kbdOctaves === o ? '#c084fc' : 'var(--text)',
+                }}>
+                {o} octave{o > 1 ? 's' : ''} (Do → Do)
+              </button>
+            ))}
+          </div>
+        )}
         <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 8 }}>
           {wheelMode === 'drag'
             ? 'Pose le doigt n’importe où et glisse vers le nom.'
-            : 'Cadran fixe, noms toujours visibles : clic simple sur le bon nom.'}
+            : wheelMode === 'fixed'
+              ? 'Bulles fixes, noms toujours visibles : appuie sur la bonne bulle.'
+              : 'Touche la bonne note sur le clavier : l’octave n’a pas d’importance. Une loupe permet de passer de 1 à 2 octaves.'}
         </div>
       </div>
 

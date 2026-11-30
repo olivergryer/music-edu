@@ -49,6 +49,14 @@ export function enveloppe(t: number, ev: Pick<EvenementAccord, 'tDebut' | 'tFin'
   return Math.min(a, r)
 }
 
+/** Enveloppe d'une voix : comme `enveloppe`, sauf que la voix peut être liée à l'événement voisin (note commune tenue). */
+export function enveloppeVoix(t: number, ev: Pick<EvenementAccord, 'tDebut' | 'tFin' | 'continuiteAvant' | 'continuiteApres'>, v: Pick<Voix, 'lieAvant' | 'lieApres'>): number {
+  if (t < ev.tDebut || t >= ev.tFin) return 0
+  const a = ev.continuiteAvant || v.lieAvant ? 1 : Math.min(1, (t - ev.tDebut) / ATTAQUE_S)
+  const r = ev.continuiteApres || v.lieApres ? 1 : Math.min(1, (ev.tFin - t) / RELACHEMENT_S)
+  return Math.min(a, r)
+}
+
 /** Phase (radians) d'un partiel à `tau` secondes après le début de l'événement, transition éventuelle comprise. */
 export function phasePartiel(p: Partiel, tau: number, glissS?: number): number {
   if (glissS && p.freqDe !== undefined && p.freqDe !== p.freqHz) {
@@ -149,12 +157,16 @@ export function rendrePlayback(planning: Planning, nEchantillons: number, n0 = 0
     const i1 = Math.min(n0 + nEchantillons, Math.ceil(ev.tFin * fs))
     for (let i = i0; i < i1; i++) {
       const t = i / fs
-      const e = enveloppe(t, ev)
-      if (e === 0) continue
       const tau = t - ev.tDebut                // phase 0 à l'attaque
       let s = 0
-      for (const v of ev.voix) for (const p of v.partiels) s += contributionPartiel(p, tau, ev.glissS)
-      out[i - n0] += planning.gain * e * s
+      for (const v of ev.voix) {
+        const e = enveloppeVoix(t, ev, v)
+        if (e === 0) continue
+        let sv = 0
+        for (const p of v.partiels) sv += contributionPartiel(p, tau, ev.glissS)
+        s += e * sv
+      }
+      out[i - n0] += planning.gain * s
     }
   }
   for (const c of planning.clics ?? []) {

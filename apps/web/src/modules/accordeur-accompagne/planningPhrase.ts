@@ -11,6 +11,7 @@ import { gainPourCrete, partielsDe } from './dsp/synthese.ts'
 import type { EvenementAccord, Planning, Voix } from './dsp/types.ts'
 import { DIAPASON_PAR_DEFAUT } from './dsp/types.ts'
 import { nbSlots, tempsParMesure, type Phrase } from './phrase.ts'
+import { appliquerPivots, type ModePivot } from './pivots.ts'
 import { clicsDecompte, dureeTempsS, realiserPhrase, segmentsDePhrase, sonsDeLEntree, type Realisation } from './realisation.ts'
 
 /** Marge laissée au chirp d'alignement (50 ms) avant le premier clic ou la première note. */
@@ -27,6 +28,7 @@ export type OptionsPlanningPhrase = {
   latenceBoucleMs?: number
   t0Force?: number            // imposer l'instant de départ de la musique (changement de structure à chaud)
   tenuInfini?: boolean        // « Tenir l'accord » : l'entrée 0 sonne sans fin (un seul événement)
+  pivot?: ModePivot           // notes communes entre accords : 'role' (défaut), 'glisse', 'pivot' (voir pivots.ts)
 }
 
 export type PlanningPhrase = {
@@ -110,12 +112,13 @@ export function construirePlanningPhrase(p: Phrase, o: OptionsPlanningPhrase): P
     }
   }
   evenements.sort((a, b) => a.tDebut - b.tDebut)
+  const evenementsFinal = appliquerPivots(evenements, o.pivot ?? 'role')
 
   const gain = gainDe()
 
   const clics = decompte ? clicsDecompte(p).map(c => ({ t: heure(c.t), accent: c.accent })) : []
   return {
-    planning: { sampleRate: o.sampleRate, latenceBoucleMs: o.latenceBoucleMs ?? 0, evenements, gain, clics },
+    planning: { sampleRate: o.sampleRate, latenceBoucleMs: o.latenceBoucleMs ?? 0, evenements: evenementsFinal, gain, clics },
     t0, departSlot: depart, noireS: noire, nbSlots: n,
   }
 }

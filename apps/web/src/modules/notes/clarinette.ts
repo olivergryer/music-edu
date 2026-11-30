@@ -1,10 +1,11 @@
 // ─── Progression « Clarinette » (dev) ─────────────────────────────────────────
 //
-// Cinq niveaux, tous en clef de Sol, notes ÉCRITES (hauteur sonnante jamais
+// Six niveaux, tous en clef de Sol, notes ÉCRITES (hauteur sonnante jamais
 // lue par le module Notes — §5.4). Index diatoniques en octave FR (do3 = do central).
 //
 //   Repères   : do3 · mi3 · sol3 (3 notes ancres, sans chrono)
-//   Extension : mi2 → si3
+//   Médium    : sol2 → si3
+//   Grave     : mi2 → do3
 //   Aigu      : si3 → do5
 //   Suraigu   : do5 → sol5
 //   Fluidité  : mi2 → sol5 (lignes au curseur)
@@ -30,7 +31,8 @@ export interface ClarinetLevel {
 
 export const CLARINET_LEVELS: ClarinetLevel[] = [
   { id: 'reperes',   label: 'Repères',   desc: 'Do 3, Mi 3, Sol 3 — sans chrono, noms visibles.', phase: 'P0', landmarks: [n(3, 0), n(3, 2), n(3, 4)] },
-  { id: 'extension', label: 'Extension', desc: 'De Mi 2 à Si 3.',                                 phase: 'P1', range: { low: n(2, 2), high: n(3, 6) } },
+  { id: 'medium',    label: 'Médium',    desc: 'De Sol 2 à Si 3.',                                phase: 'P1', range: { low: n(2, 4), high: n(3, 6) } },
+  { id: 'grave',     label: 'Grave',     desc: 'De Mi 2 à Do 3.',                                 phase: 'P1', range: { low: n(2, 2), high: n(3, 0) } },
   { id: 'aigu',      label: 'Aigu',      desc: 'De Si 3 à Do 5.',                                 phase: 'P1', range: { low: n(3, 6), high: n(5, 0) } },
   { id: 'suraigu',   label: 'Suraigu',   desc: 'De Do 5 à Sol 5.',                                phase: 'P1', range: { low: n(5, 0), high: n(5, 4) } },
   { id: 'fluidite',  label: 'Fluidité',  desc: 'De Mi 2 à Sol 5, en lignes au curseur.',          phase: 'P2', range: { low: n(2, 2), high: n(5, 4) } },

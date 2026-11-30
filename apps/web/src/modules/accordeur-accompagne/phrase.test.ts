@@ -7,8 +7,8 @@ import {
 
 const p1 = PHRASES_FOURNIES[0]
 
-test('les trois phrases fournies sont valides et décrites par le brief', () => {
-  assert.equal(PHRASES_FOURNIES.length, 3)
+test('les phrases fournies sont valides et décrites par le brief', () => {
+  assert.equal(PHRASES_FOURNIES.length, 5)
   for (const p of PHRASES_FOURNIES) assert.ok(phraseValide(p), p.nom)
   const [a, b, c] = PHRASES_FOURNIES
   assert.deepEqual([a.mesure, a.nbMesures, a.tempo, a.entrees[0].formule], ['4/4', 4, 72, 'tenu'])

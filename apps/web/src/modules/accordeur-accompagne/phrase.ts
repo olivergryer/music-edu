@@ -215,6 +215,11 @@ function diato(nom: string, mode: Mode, degre: Degre, nbSons: 3 | 4, formule: Fo
   return entree(nom, mode, degre, q, formule)
 }
 
+/** Entrée à renversement choisi, accordage juste, réglages par défaut. */
+function ent(nom: string, mode: Mode, degre: Degre, qualite: QualiteAccord, renversement: Renversement, formule: Formule): EntreeSlot {
+  return { tonalite: tonalite(nom, mode), degre, qualite, renversement, formule, accordage: 'juste', sons: {} }
+}
+
 export const PHRASES_FOURNIES: readonly Phrase[] = [
   {
     version: 1, id: 'fournie-cadence-do', nom: 'Cadence I–IV–V7–I (Do majeur)',
@@ -238,6 +243,27 @@ export const PHRASES_FOURNIES: readonly Phrase[] = [
     entrees: {
       0: diato('La', 'mineur', 1, 3, 'noire'), 3: diato('La', 'mineur', 4, 3, 'noire'),
       6: diato('La', 'mineur', 5, 4, 'noire'), 9: diato('La', 'mineur', 1, 3, 'noire'),
+    },
+  },
+  // Mozart, Concerto pour clarinette K. 622 (début du solo). Le tempo fait partie du bloc ; la boucle et le volume
+  // sont des réglages de la page, indépendants du bloc choisi (valeurs ici sans effet).
+  {
+    version: 1, id: 'fournie-mozart-1-4', nom: 'Mozart K. 622 · mesures 1-4 (Sib)',
+    mesure: '4/4', tempo: 100, nbMesures: 4, boucle: true, decompte: 1, registre: 0, volume: 0.8,
+    entrees: {
+      0: ent('Sib', 'majeur', 1, 'maj', 0, 'croche'), 8: ent('Sib', 'majeur', 5, 'dom7', 0, 'noire'),
+      12: ent('Sib', 'majeur', 1, 'maj', 2, 'blanche'), 14: ent('Sib', 'majeur', 5, 'maj', 0, 'blanche'),
+    },
+  },
+  {
+    version: 1, id: 'fournie-mozart-5-8', nom: 'Mozart K. 622 · mesures 5-8 (Sib)',
+    mesure: '4/4', tempo: 100, nbMesures: 4, boucle: true, decompte: 1, registre: 0, volume: 0.8,
+    entrees: {
+      0: ent('Sib', 'majeur', 1, 'maj', 1, 'croche'), 2: ent('Sib', 'majeur', 7, 'dim', 1, 'croche'),
+      3: ent('Sib', 'majeur', 1, 'maj', 0, 'croche'), 4: ent('Sib', 'majeur', 5, 'dom7', 0, 'noire'),
+      6: ent('Sib', 'majeur', 7, 'dim7', 3, 'noire'), 7: ent('Sib', 'majeur', 6, 'min', 0, 'noire'),
+      8: ent('Sib', 'majeur', 2, 'min', 0, 'blanche'), 10: ent('Sib', 'majeur', 1, 'maj', 2, 'croche'),
+      11: ent('Sib', 'majeur', 5, 'dom7', 0, 'croche'), 12: ent('Sib', 'majeur', 1, 'maj', 0, 'tenu'),
     },
   },
 ]

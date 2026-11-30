@@ -8,7 +8,7 @@
 
 import { genererChirp } from './dsp/chirp.ts'
 import { appliquerReglage, remplacerAPartirDe } from './dsp/reglages.ts'
-import { contributionPartiel, enveloppe, signalClic, voixSonnantes, DUREE_CLIC_S } from './dsp/synthese.ts'
+import { contributionPartiel, enveloppeVoix, signalClic, voixSonnantes, DUREE_CLIC_S } from './dsp/synthese.ts'
 import { Strobe } from './dsp/strobe.ts'
 import type { EvenementAccord, Planning } from './dsp/types.ts'
 import type { DepuisWorklet, VersWorklet, WorkerVersWorklet, WorkletVersWorker } from './protocole.ts'
@@ -128,11 +128,16 @@ class ProcesseurAccompagne extends AudioWorkletProcessor {
       while (this.idx < ev.length && t >= ev[this.idx].tFin) this.idx++
       const e = this.idx < ev.length ? ev[this.idx] : null
       if (e && t >= e.tDebut) {
-        const env = enveloppe(t, e)
         const tau = t - e.tDebut
         let acc = 0
-        for (const v of e.voix) for (const p of v.partiels) acc += contributionPartiel(p, tau, e.glissS)
-        s += gain * env * acc
+        for (const v of e.voix) {
+          const env = enveloppeVoix(t, e, v)
+          if (env === 0) continue
+          let sv = 0
+          for (const p of v.partiels) sv += contributionPartiel(p, tau, e.glissS)
+          acc += env * sv
+        }
+        s += gain * acc
         if (e !== this.evStrobe) { this.evStrobe = e; this.strobe.definirVoix(voixSonnantes(e).map(v => v.freqHz)) }
       }
       for (const c of sortie) c[i] = s

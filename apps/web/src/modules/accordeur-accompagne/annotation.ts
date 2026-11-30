@@ -7,6 +7,7 @@ import { placerDansEchelle } from './notation.ts'
 import type { Phrase, Role } from './phrase.ts'
 import { classerNote, type Referentiel } from './references.ts'
 import { sonsDeLEntree, type Realisation } from './realisation.ts'
+import { decalageCentsAu } from './pivots.ts'
 
 export interface NoteBrute {
   tOn: number; tOff: number; f0Hz: number
@@ -51,13 +52,19 @@ export function entreeAuTemps(planning: Planning, t: number): number {
   return e
 }
 
+/** Fréquence ramenée à l'accordage de l'accord : en mode « pivot » l'accompagnement dérive, la cible dérive avec lui. */
+export function hzSansDerive(hz: number, planning: Planning, t: number): number {
+  const d = decalageCentsAu(planning.evenements, t)
+  return d ? hz * Math.pow(2, -d / 1200) : hz
+}
+
 export function annoterNote(n: NoteBrute, c: ContexteAnnotation, provisoire: boolean): NoteAnnotee {
   const entree = n.entree ?? entreeAuTemps(c.planning, 0.5 * (n.tOn + n.tOff))
   const e = c.phrase.entrees[entree] ?? c.phrase.entrees[0]
   const idx = c.phrase.entrees[entree] ? entree : 0
   const real = c.real.get(idx)!
   const sons = sonsDeLEntree(e, real, c.diapason, c.tempUser)
-  const cl = classerNote(n.f0Hz, sons, e.tonalite.tonique, c.ref, c.diapason, c.tempUser)
+  const cl = classerNote(hzSansDerive(n.f0Hz, c.planning, 0.5 * (n.tOn + n.tOff)), sons, e.tonalite.tonique, c.ref, c.diapason, c.tempUser)
   const midi = Math.round(hzVersMidi(n.f0Hz, c.diapason))
   return {
     tOn: n.tOn, tOff: n.tOff, f0Hz: n.f0Hz,

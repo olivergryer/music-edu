@@ -16,13 +16,14 @@ import { Renderer, Stave, StaveNote, Voice, Formatter } from 'vexflow'
 import { useTheme } from '../../ThemeContext'
 import { toVexKey } from './diatonic.ts'
 import { stringColorOf } from './strings.ts'
-import type { Clef, NoteItem } from './types.ts'
+import { NOTE_COLORS } from './noteColors.ts'
+import { NOTE_NAMES, type Clef, type NoteItem } from './types.ts'
 
 export type CellResult = 'correct' | 'wrong' | null
 
 const OK = '#34d399'
 const ERR = '#f87171'
-const PITCH_COLORS = ['#ef4444', '#f59e0b', '#eab308', '#22c55e', '#06b6d4', '#3b82f6', '#a855f7']
+const PITCH_COLORS = NOTE_NAMES.map(n => NOTE_COLORS[n])
 const HEAD_RX = 7.2
 const HEAD_RY = 4.7
 const LINE_PX = 10        // espacement VexFlow entre deux lignes de portée

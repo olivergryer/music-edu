@@ -4,6 +4,7 @@
 import type { Referentiel } from './references.ts'
 import type { Cle } from './notation.ts'
 import type { MoteurDetection } from './protocole.ts'
+import { MODES_PIVOT, type ModePivot } from './pivots.ts'
 
 export interface ReglagesAccordeur {
   diapason: number
@@ -46,10 +47,11 @@ export interface ReglagesPage {
   echo: PolitiqueEcho
   installVu: boolean
   moteur: MoteurDetection
+  pivot: ModePivot            // notes communes entre accords (voir pivots.ts)
 }
 
 export function lireReglagesPage(): ReglagesPage {
-  const c = lire('acc_cle'), a = lire('acc_affichage'), v = lire('acc_vue_accord'), e = lire('acc_echo'), mo = lire('acc_moteur')
+  const c = lire('acc_cle'), a = lire('acc_affichage'), v = lire('acc_vue_accord'), e = lire('acc_echo'), mo = lire('acc_moteur'), pv = lire('acc_pivot')
   return {
     cle: c === 'fa' ? 'fa' : 'sol',
     affichage: a === 'fin' ? 'fin' : 'live',
@@ -57,6 +59,7 @@ export function lireReglagesPage(): ReglagesPage {
     echo: e === 'activee' || e === 'desactivee' ? e : 'auto',
     installVu: lire('acc_install_vu') === '1',
     moteur: mo === 'nouveau' ? 'nouveau' : 'ancien',
+    pivot: MODES_PIVOT.find(m => m === pv) ?? 'role',
   }
 }
 
@@ -72,4 +75,19 @@ export function estIOS(ua = typeof navigator !== 'undefined' ? navigator.userAge
 export function echoEffectif(p: PolitiqueEcho): 'activee' | 'desactivee' {
   if (p === 'activee' || p === 'desactivee') return p
   return estIOS() ? 'activee' : 'desactivee'
+}
+
+/**
+ * Boucle et volume de l'accompagnement : réglages de la page, indépendants de la phrase choisie
+ * (le tempo, lui, fait partie de la phrase).
+ */
+export interface PrefsLecture { boucle: boolean; volume: number }
+
+export function lirePrefsLecture(): PrefsLecture {
+  const v = parseFloat(lire('acc_volume') ?? '')
+  return { boucle: lire('acc_boucle') !== '0', volume: Number.isFinite(v) && v >= 0 && v <= 1 ? v : 0.8 }
+}
+
+export function memoriserPrefsLecture(p: PrefsLecture): void {
+  ecrire('acc_boucle', p.boucle ? '1' : '0'); ecrire('acc_volume', String(p.volume))
 }
