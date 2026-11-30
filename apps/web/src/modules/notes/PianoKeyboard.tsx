@@ -6,7 +6,7 @@
 // donc aucune zone morte. Validation au relâcher sur la touche pressée, comme la roue.
 // Noms visibles selon l'étayage de la phase ; couleurs de la portée si « couleur ».
 
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { Etayage, NoteName } from './types.ts'
 import { NOTE_COLORS, textOnNote } from './noteColors.ts'
 import { pianoWhiteKeys, pianoBlackAfter, type PianoOctaves } from './piano.ts'
@@ -22,9 +22,11 @@ interface Props {
   onSelect: (name: NoteName | null) => void
   onGestureStart?: () => void
   height?: number
+  /** Contrôles additionnels (ex. toggle couleur), à gauche de la loupe. */
+  extra?: ReactNode
 }
 
-export default function PianoKeyboard({ octaves, onOctaves, etayage, coloriser, onSelect, onGestureStart, height = 170 }: Props) {
+export default function PianoKeyboard({ octaves, onOctaves, etayage, coloriser, onSelect, onGestureStart, height = 170, extra }: Props) {
   const [pressed, setPressed] = useState<number | null>(null)
   const keys = pianoWhiteKeys(octaves)
   const blacks = pianoBlackAfter(octaves)
@@ -34,7 +36,8 @@ export default function PianoKeyboard({ octaves, onOctaves, etayage, coloriser, 
 
   return (
     <div style={{ width: '100%' }}>
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+        {extra}
         <button
           onPointerDown={e => e.stopPropagation()}
           onClick={() => onOctaves(octaves === 1 ? 2 : 1)}

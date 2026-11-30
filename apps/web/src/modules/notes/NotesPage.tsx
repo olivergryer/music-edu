@@ -225,7 +225,11 @@ export default function NotesPage() {
   })
   const [customCfg, setCustomCfg] = useState<CustomCfg>(loadCustom)
   const [stringCfgs, setStringCfgs] = useState<Record<string, CustomCfg>>(loadStringCfgs)
-  const [coloriser, setColoriser] = useState(() => LS.get('notes_couleur', '0') === '1')
+  // Couleur des notes : deux réglages indépendants (portée / bloc de saisie), mémorisés.
+  // Le chip « Couleur des notes » du setup active/désactive les deux d'un coup.
+  // Migration : l'ancien réglage unique `notes_couleur` sert de valeur initiale.
+  const [colorStaff, setColorStaff] = useState(() => LS.get('notes_couleur_portee', LS.get('notes_couleur', '0')) === '1')
+  const [colorInput, setColorInput] = useState(() => LS.get('notes_couleur_saisie', LS.get('notes_couleur', '0')) === '1')
   const [sonOn, setSonOn] = useState(() => LS.get('notes_son', '1') === '1')
   const [wheelMode, setWheelMode] = useState<InputMode>(() => {
     const v = LS.get('notes_wheelmode', 'fixed')
@@ -240,7 +244,8 @@ export default function NotesPage() {
   useEffect(() => { LS.set('notes_phase', phase) }, [phase])
   // Clarinette : la phase de jeu découle du niveau choisi (garde `phase` cohérent).
   useEffect(() => { if (clarinetEnabled(instrumentId)) setPhase(clarinetLevel(clarLevel).phase) }, [instrumentId, clarLevel])
-  useEffect(() => { LS.set('notes_couleur', coloriser ? '1' : '0') }, [coloriser])
+  useEffect(() => { LS.set('notes_couleur_portee', colorStaff ? '1' : '0') }, [colorStaff])
+  useEffect(() => { LS.set('notes_couleur_saisie', colorInput ? '1' : '0') }, [colorInput])
   useEffect(() => { LS.set('notes_son', sonOn ? '1' : '0') }, [sonOn])
   useEffect(() => { LS.set('notes_wheelmode', wheelMode) }, [wheelMode])
   useEffect(() => { LS.set('notes_kbd_oct', String(kbdOctaves)) }, [kbdOctaves])
@@ -389,7 +394,7 @@ export default function NotesPage() {
 
     const config: NotesSessionConfig = {
       clef, phase, ambitus,
-      coloriser, etayage: phase === 'P0' ? 'visible' : phase === 'P1' ? 'estompe' : 'masque',
+      coloriser: colorStaff, etayage: phase === 'P0' ? 'visible' : phase === 'P1' ? 'estompe' : 'masque',
       guessFloorMs: DEFAULT_CONFIG.guessFloorMs, sonConfirmation: sonOn,
       rtTargetMs: DEFAULT_CONFIG.rtTargetMs, slowCeilingMs: DEFAULT_CONFIG.slowCeilingMs,
     }
@@ -609,7 +614,8 @@ export default function NotesPage() {
           phase={phase} setPhase={setPhase}
           stringStep={stringStep} setStringStep={setStringStep}
           clarLevel={clarLevel} setClarLevel={setClarLevel}
-          coloriser={coloriser} setColoriser={setColoriser}
+          coloriser={colorStaff || colorInput}
+          setColoriser={v => { setColorStaff(v); setColorInput(v) }}
           sonOn={sonOn} setSonOn={setSonOn}
           wheelMode={wheelMode} setWheelMode={setWheelMode}
           kbdOctaves={kbdOctaves} setKbdOctaves={setKbdOctaves}
@@ -640,12 +646,16 @@ export default function NotesPage() {
             ) : null}
           </div>
           {/* Portée — position FIXE (top constant), remontée pour dégager la roue. */}
-          <div style={{ position: 'absolute', top: 96, left: 12, right: 12, pointerEvents: 'none', zIndex: 1 }}>
+          <div style={{ position: 'absolute', top: 96, left: 12, right: 64, pointerEvents: 'none', zIndex: 1 }}>
             <NotesStaff
               items={sequence} clef={configRef.current?.clef ?? 'treble'}
-              cursorIndex={cursorIndex} results={results} coloriser={coloriser}
+              cursorIndex={cursorIndex} results={results} coloriser={colorStaff}
               stringColorId={stringEnabled(instrumentId) ? instrumentId : undefined}
             />
+          </div>
+          {/* Toggle couleur de la portée — à droite de la portée. */}
+          <div style={{ position: 'absolute', top: 96 + 105 - 22, right: 10, zIndex: 3 }}>
+            <ColorToggle on={colorStaff} onToggle={() => setColorStaff(v => !v)} label="Couleur des notes sur la portée" />
           </div>
           {/* Saisie : clavier de piano sous la portée, ou roue plein écran au-dessus
               (sans cadre), toujours accessible. En mode fixe, les bulles sont
@@ -655,7 +665,8 @@ export default function NotesPage() {
               <PianoKeyboard
                 octaves={kbdOctaves} onOctaves={setKbdOctaves}
                 etayage={configRef.current?.etayage ?? 'visible'}
-                coloriser={coloriser}
+                coloriser={colorInput}
+                extra={<ColorToggle on={colorInput} onToggle={() => setColorInput(v => !v)} label="Couleur des notes sur le clavier" />}
                 onSelect={handleAnswer}
                 onGestureStart={() => setCorrection(null)}
               />
@@ -665,12 +676,19 @@ export default function NotesPage() {
               <RadialWheel
                 mode={wheelMode}
                 fixedTop={372}
-                coloriser={coloriser}
+                coloriser={colorInput}
                 etayage={configRef.current?.etayage ?? 'visible'}
                 onSelect={handleAnswer}
                 onHover={setHoverName}
                 onGestureStart={() => setCorrection(null)}
               />
+            </div>
+          )}
+          {/* Toggle couleur du bloc de saisie (roues) — à droite du bloc. Le clavier
+              embarque le sien dans sa barre d'outils. */}
+          {wheelMode !== 'piano' && (
+            <div style={{ position: 'absolute', top: 376, right: 10, zIndex: 3 }}>
+              <ColorToggle on={colorInput} onToggle={() => setColorInput(v => !v)} label="Couleur des notes sur la roue" />
             </div>
           )}
         </div>
@@ -931,6 +949,27 @@ function BoundPicker({ label, value, onChange }: { label: string; value: number;
         </select>
       </div>
     </div>
+  )
+}
+
+// Petit toggle rond « palette » (44 px). stopPropagation sur pointerdown : la roue
+// plein écran capte les pointerdown au niveau racine (cf. CLAUDE.md).
+function ColorToggle({ on, onToggle, label }: { on: boolean; onToggle: () => void; label: string }) {
+  return (
+    <button onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}
+      onClick={onToggle} aria-label={label} aria-pressed={on} title={label}
+      style={{
+        width: 44, height: 44, borderRadius: 22, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+        border: `1.5px solid ${on ? '#c084fc' : 'var(--border-c)'}`,
+        background: on ? 'rgba(192,132,252,0.18)' : 'var(--surface-2)',
+        color: on ? '#c084fc' : 'var(--text-muted)',
+      }}>
+      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="8" cy="9" r="3.4" fill={on ? '#d92d2f' : 'none'} stroke="currentColor" strokeWidth="1.8" />
+        <circle cx="16" cy="9" r="3.4" fill={on ? '#f2d20f' : 'none'} stroke="currentColor" strokeWidth="1.8" />
+        <circle cx="12" cy="16" r="3.4" fill={on ? '#3fae3f' : 'none'} stroke="currentColor" strokeWidth="1.8" />
+      </svg>
+    </button>
   )
 }
 
