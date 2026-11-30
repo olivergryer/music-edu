@@ -9,6 +9,7 @@ import { noteEcrite, tonaliteEcrite } from './notation.ts'
 import { nomCourt } from './qualites.ts'
 import type { Phrase } from './phrase.ts'
 import type { PolitiqueEcho, ReglagesAccordeur, ReglagesPage } from './reglagesLocaux.ts'
+import { AIDE_ANCRAGE, AIDE_LIAISON, ANCRAGES, LIAISONS, LIBELLE_ANCRAGE, LIBELLE_LIAISON } from './pivots.ts'
 import { SectionNouveau, SectionSegmentation } from './ReglagesSegmentation.tsx'
 import type { EtatNouveau } from './useReglagesNouveau.ts'
 import type { EtatSegmentation } from './useReglagesSegmentation.ts'
@@ -133,17 +134,17 @@ export function FeuilleReglages({ reg, pageReg, onChange, latenceMs, seg, nouvea
         <p style={titreSection}>Annulation d’écho du micro</p>
         <div style={rangee}>{echo.map(([k, l]) => <button key={k} style={pastille(pageReg.echo === k)} onClick={() => onChange({ echo: k })}>{l}</button>)}</div>
         <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '4px 0 0' }}>Auto : activée sur iPhone et iPad, désactivée ailleurs. Activée sur ordinateur, elle peut effacer ton jeu.</p>
+        <p style={titreSection}>Position des accords (écart au tempéré, TET-12)</p>
+        <div style={rangee}>
+          {ANCRAGES.map(k => <button key={k} style={pastille(pageReg.ancrage === k)} onClick={() => onChange({ ancrage: k })}>{LIBELLE_ANCRAGE[k]}</button>)}
+        </div>
+        <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '4px 0 0' }}>{AIDE_ANCRAGE[pageReg.ancrage]}</p>
         <p style={titreSection}>Notes communes entre deux accords</p>
         <div style={rangee}>
-          {([['role', 'Ré-accordées'], ['glisse', 'Glissées'], ['pivot', 'Pivot']] as const).map(([k, l]) => (
-            <button key={k} style={pastille(pageReg.pivot === k)} onClick={() => onChange({ pivot: k })}>{l}</button>
-          ))}
+          {LIAISONS.map(k => <button key={k} style={pastille(pageReg.liaison === k)} onClick={() => onChange({ liaison: k })}>{LIBELLE_LIAISON[k]}</button>)}
         </div>
         <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '4px 0 0' }}>
-          {pageReg.pivot === 'role' && 'Une note gardée d’un accord à l’autre prend l’accordage de son nouveau rôle et est ré-attaquée (le son saute de quelques ¢ à 30 ¢).'}
-          {pageReg.pivot === 'glisse' && 'Une note gardée d’un accord à l’autre n’est pas ré-attaquée : sa hauteur glisse en 60 ms vers l’accordage de son nouveau rôle. Pas de dérive.'}
-          {pageReg.pivot === 'pivot' && 'Une note gardée d’un accord à l’autre garde exactement sa hauteur et le nouvel accord s’accorde sur elle : intervalles purs, mais la tonique dérive de proche en proche (remise à zéro au début de la phrase).'}
-          {' '}Pris en compte au prochain départ.
+          {AIDE_LIAISON[pageReg.liaison]} Ces deux réglages se changent aussi accord par accord (écran Accord) ; ils sont pris en compte au prochain départ.
         </p>
         <SectionSegmentation seg={seg} />
         <SectionNouveau nouveau={nouveau} />

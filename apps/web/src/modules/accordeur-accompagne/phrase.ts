@@ -7,6 +7,7 @@
 
 import { noteNameToPC } from '../../accordeurUtils.js'
 import type { Degre, Mode, Renversement } from '../harmonie/types.ts'
+import { ANCRAGES, LIAISONS, raccordDepuisAncienMode, type Ancrage, type Liaison } from './pivots.ts'
 import { qualiteDiatonique, renversementValide } from './qualites.ts'
 
 export type Mesure = '2/4' | '3/4' | '4/4'
@@ -35,6 +36,9 @@ export interface EntreeSlot {
   formule: Formule
   accordage: AccordageSon
   sons: Partial<Record<Role, ReglageSon>>
+  /** Raccord avec l'accord précédent (voir pivots.ts), réglé à la main ; absent = suit le réglage global de la page. */
+  ancrage?: Ancrage
+  liaison?: Liaison
 }
 
 export interface Phrase {
@@ -118,6 +122,7 @@ export function modifierSlot(p: Phrase, k: number, modif: (e: EntreeSlot) => Ent
   if (k < 0 || k >= nbSlots(p)) throw new Error(`modifierSlot : slot ${k} hors phrase`)
   const creee = !estExplicite(p, k)
   const base = copieEntree(entreeDuSlot(p, k))
+  if (creee) { delete base.ancrage; delete base.liaison }     // le raccord décrit CETTE transition : une entrée créée par copie ne l'hérite pas
   const nouvelle = modif(base)
   return { phrase: { ...p, entrees: { ...p.entrees, [k]: nouvelle } }, creee }
 }
@@ -155,7 +160,24 @@ export function entreeValide(e: EntreeSlot): boolean {
   if (!['tenu', 'blanche', 'noire', 'croche'].includes(e.formule)) return false
   if (!['tempere', 'juste', 'utilisateur'].includes(e.accordage)) return false
   if (!renversementValide(e.qualite, e.renversement)) return false
+  if (e.ancrage !== undefined && !ANCRAGES.includes(e.ancrage)) return false
+  if (e.liaison !== undefined && !LIAISONS.includes(e.liaison)) return false
   return true
+}
+
+/** Ancien réglage unique `pivot` (role / glisse / pivot) d'une entrée → `ancrage` + `liaison`. Phrase enregistrée ou reçue par lien. */
+export function migrerPhrase(brut: unknown): unknown {
+  const p = brut as { entrees?: Record<string, Record<string, unknown>> } | null
+  if (!p || typeof p !== 'object' || !p.entrees || typeof p.entrees !== 'object') return brut
+  const entrees: Record<string, unknown> = {}
+  for (const [k, e] of Object.entries(p.entrees)) {
+    if (e && typeof e === 'object' && 'pivot' in e) {
+      const { pivot, ...reste } = e
+      const r = raccordDepuisAncienMode(pivot)
+      entrees[k] = r ? { ancrage: r.ancrage, liaison: r.liaison, ...reste } : reste
+    } else entrees[k] = e
+  }
+  return { ...p, entrees }
 }
 
 export function phraseValide(p: unknown): p is Phrase {
@@ -197,7 +219,7 @@ export function phraseVersURL(p: Phrase): string {
 /** `null` si la chaîne est illisible ou n'est pas une phrase valide. */
 export function phraseDepuisURL(s: string): Phrase | null {
   try {
-    const p = JSON.parse(depuisBase64Url(s))
+    const p = migrerPhrase(JSON.parse(depuisBase64Url(s)))
     return phraseValide(p) ? p : null
   } catch { return null }
 }
@@ -284,7 +306,7 @@ const CLE_COURANTE = 'acc_phrase_courante'
 export function chargerPhrases(): Phrase[] {
   try {
     const brut = JSON.parse(localStorage.getItem(CLE_PHRASES) ?? '[]')
-    return Array.isArray(brut) ? brut.filter(phraseValide) : []
+    return Array.isArray(brut) ? brut.map(migrerPhrase).filter(phraseValide) : []
   } catch { return [] }
 }
 

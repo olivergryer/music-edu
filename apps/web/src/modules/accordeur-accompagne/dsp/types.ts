@@ -33,7 +33,8 @@ export type EvenementAccord = {
   continuiteAvant?: boolean                  // pas de rampe d'attaque (suite d'un événement coupé par un réglage)
   continuiteApres?: boolean                  // pas de rampe de relâchement
   glissS?: number                            // durée de la transition des partiels (freqDe/ampDe)
-  decalageCents?: number                     // dérive de l'accord par rapport à son accordage (mode « pivot »), 0 si absent
+  decalageCents?: number                     // décalage de l'accord par rapport à son accordage (ancrage « pivot » ou « tonalité »), 0 si absent
+  ancreTonalite?: number                     // écart juste de sa fondamentale par rapport à la tonique de l'entrée (¢ / tempéré) : cible de l'ancrage « tonalité »
 }
 export type Planning = {
   sampleRate: number

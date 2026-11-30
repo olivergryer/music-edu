@@ -1,25 +1,49 @@
-// ─── Notes communes entre deux accords : liaison, glissement, pivot ────────────
-// Logique pure. À un changement d'accord, une voix qui garde la même note (même voix, même hauteur
-// MIDI) change pourtant de fréquence quand son rôle change (tierce −13,7 ¢ → quinte +2 ¢ …) et
-// elle est ré-attaquée : sous la note tenue par l'élève, l'accompagnement saute. Trois comportements :
+// ─── Raccord entre deux accords : où se place l'accord, comment passent les notes communes ──
+// Logique pure. Deux choix indépendants, chacun réglable globalement puis accord par accord.
 //
-//   'role'   (défaut, historique) la voix prend l'accordage de son nouveau rôle et est ré-attaquée.
-//   'glisse' la note commune est LIÉE (pas de ré-attaque) et sa fréquence glisse en 60 ms vers la
-//            valeur du nouveau rôle. La cible reste absolue : pas de dérive.
-//   'pivot'  la note commune garde exactement sa hauteur ; le NOUVEL ACCORD se décale en bloc pour s'y
-//            accorder (intonation juste des ensembles : intervalles purs, tonique qui dérive). Avec
-//            plusieurs notes communes de décalages différents, le décalage est leur moyenne et le
-//            reste est glissé. La dérive est remise à zéro au retour au début de la phrase (boucle).
+// 1. ANCRAGE — où se place chaque accord. L'intérieur de l'accord reste réglé par l'« Accordage » de
+//    l'entrée (cents des rôles) ; l'ancrage le décale EN BLOC d'un nombre de cents (référence TET-12) :
+//      'tempere'  décalage nul : la fondamentale est tempérée.
+//      'tonalite' décalage = écart juste (5-limite) de la fondamentale par rapport à la tonique de l'entrée
+//                 (le La de vi en do : 5:3, −15,6 ¢). Ne dépend pas du chemin, ne dérive jamais.
+//      'pivot'    décalage qui conserve la hauteur de la note commune (moyenne s'il y en a plusieurs, 0 s'il
+//                 n'y en a pas) : intervalles purs, tonique qui dérive de proche en proche. La dérive est
+//                 remise à zéro au retour au début de la phrase (boucle).
+// 2. LIAISON — ce que deviennent les notes communes (même voix, même note MIDI) au changement d'accord :
+//      'liee'     pas de ré-attaque ; la hauteur glisse en 60 ms vers sa cible (liée seulement si elle ne change pas).
+//      'attaquee' toutes les voix sont ré-attaquées à leur nouvelle hauteur.
 //
-// Le passage est appliqué après coup sur la suite des événements du planning : `entree` distingue les
-// accords, `tFin = tDebut` suivant les relie, les ré-attaques d'une même entrée (formule) ne bougent pas.
+// Appliqué après coup à la suite des événements du planning : `entree` distingue les accords, `tFin = tDebut`
+// suivant les relie, les ré-attaques d'une même entrée (formule) gardent le décalage de leur accord.
 
+import { JUST_RATIOS_CENTS } from '../../accordeurUtils.js'
 import { ampPartiel, phasePartiel } from './dsp/synthese.ts'
 import type { EvenementAccord, Partiel, Voix } from './dsp/types.ts'
 
-export type ModePivot = 'role' | 'glisse' | 'pivot'
-export const MODES_PIVOT: readonly ModePivot[] = ['role', 'glisse', 'pivot']
+export type Ancrage = 'tempere' | 'tonalite' | 'pivot'
+export type Liaison = 'liee' | 'attaquee'
+export const ANCRAGES: readonly Ancrage[] = ['tempere', 'tonalite', 'pivot']
+export const LIAISONS: readonly Liaison[] = ['liee', 'attaquee']
+export interface Raccord { ancrage: Ancrage; liaison: Liaison }
+/** Valeurs de départ de la page. */
+export const RACCORD_DEFAUT: Raccord = { ancrage: 'pivot', liaison: 'liee' }
+/** Comportement historique (et défaut des fonctions de planning) : accordage absolu, voix ré-attaquées. */
+export const RACCORD_HISTORIQUE: Raccord = { ancrage: 'tempere', liaison: 'attaquee' }
 export const GLISSE_PIVOT_S = 0.06
+
+/** Anciennes valeurs d'un seul réglage (`role` / `glisse` / `pivot`) → les deux réglages actuels. */
+export function raccordDepuisAncienMode(m: unknown): Raccord | null {
+  if (m === 'role') return { ancrage: 'tempere', liaison: 'attaquee' }
+  if (m === 'glisse') return { ancrage: 'tempere', liaison: 'liee' }
+  if (m === 'pivot') return { ancrage: 'pivot', liaison: 'liee' }
+  return null
+}
+
+/** Écart (¢ par rapport au tempéré) de la fondamentale, `intervalle` demi-tons au-dessus de la tonique, en intonation juste 5-limite. */
+export function ancreTonalite(intervalle: number): number {
+  const i = ((intervalle % 12) + 12) % 12
+  return parseFloat(((JUST_RATIOS_CENTS as number[])[i] - 100 * i).toFixed(2))
+}
 
 const DEUX_PI = 2 * Math.PI
 
@@ -51,8 +75,11 @@ function partielsLies(a: EvenementAccord, va: Voix, vb: Voix): Partiel[] {
   })
 }
 
-export function appliquerPivots(evenements: readonly EvenementAccord[], mode: ModePivot): EvenementAccord[] {
-  if (mode === 'role') return evenements.slice()
+/** Raccord ENTRANT dans l'entrée `entree` : un raccord unique ou une fonction (réglage par accord). */
+export type Raccords = Raccord | ((entree: number) => Raccord)
+
+export function appliquerPivots(evenements: readonly EvenementAccord[], raccords: Raccords): EvenementAccord[] {
+  const raccordDe = typeof raccords === 'function' ? raccords : () => raccords
   const sortie: EvenementAccord[] = []
   let decalage = 0
   for (let i = 0; i < evenements.length; i++) {
@@ -64,18 +91,20 @@ export function appliquerPivots(evenements: readonly EvenementAccord[], mode: Mo
       sortie.push(decalage ? { ...brut, voix: brut.voix.map(v => decalerVoix(v, decalage)), decalageCents: decalage } : brut)
       continue
     }
-    const boucle = brut.entree! < a.entree!                 // retour au début de la phrase : la dérive repart de zéro
+    const { ancrage, liaison } = raccordDe(brut.entree!)
+    const boucle = brut.entree! < a.entree!                 // retour au début de la phrase : la dérive du pivot repart de zéro
     const jointifs = Math.abs(a.tFin - brut.tDebut) < 1e-6
     const communes = jointifs ? voixCommunes(a, brut) : []
-    decalage = 0
-    if (mode === 'pivot' && !boucle && communes.length) {
-      decalage = communes.reduce((s, j) => s + 1200 * Math.log2(a.voix[j].freqHz / brut.voix[j].freqHz), 0) / communes.length
-    }
+    if (ancrage === 'tempere') decalage = 0
+    else if (ancrage === 'tonalite') decalage = brut.ancreTonalite ?? 0
+    else decalage = boucle || !communes.length ? 0
+      : communes.reduce((s, j) => s + 1200 * Math.log2(a.voix[j].freqHz / brut.voix[j].freqHz), 0) / communes.length
     const voix = brut.voix.map(v => decalerVoix(v, decalage))
-    if (!communes.length) { sortie.push(decalage ? { ...brut, voix, decalageCents: decalage } : brut); continue }
+    const marque = decalage ? { decalageCents: decalage } : {}
+    if (liaison === 'attaquee' || !communes.length) { sortie.push(decalage ? { ...brut, voix, ...marque } : brut); continue }
     const lies = voix.map((v, j) => (communes.includes(j) ? { ...v, lieAvant: true, partiels: partielsLies(a, a.voix[j], v) } : v))
     sortie[i - 1] = { ...a, voix: a.voix.map((v, j) => (communes.includes(j) ? { ...v, lieApres: true } : v)) }
-    sortie.push({ ...brut, voix: lies, glissS: GLISSE_PIVOT_S, ...(decalage ? { decalageCents: decalage } : {}) })
+    sortie.push({ ...brut, voix: lies, glissS: GLISSE_PIVOT_S, ...marque })
   }
   return sortie
 }
@@ -88,4 +117,17 @@ export function decalageCentsAu(evenements: readonly Pick<EvenementAccord, 'tDeb
     if (t < e.tFin) { d = e.decalageCents ?? 0 }
   }
   return d
+}
+
+// ─── Libellés (réglages de la page et écran Accord) ──────────────────────────────
+export const LIBELLE_ANCRAGE: Record<Ancrage, string> = { tempere: 'Fondamentales tempérées', tonalite: 'Selon la tonalité', pivot: 'Pivot' }
+export const AIDE_ANCRAGE: Record<Ancrage, string> = {
+  tempere: 'Chaque accord est accordé dans l’absolu : sa fondamentale est tempérée (0 ¢), ses autres sons suivent l’« Accordage » de l’accord. Aucune dérive.',
+  tonalite: 'La fondamentale de chaque accord prend sa place juste (5-limite) par rapport à la tonique : le La de vi en do tombe à −15,6 ¢ (5:3 de Do). L’accord reste pur autour d’elle. Aucune dérive, quel que soit le chemin.',
+  pivot: 'Une note gardée d’un accord à l’autre garde exactement sa hauteur et le nouvel accord s’accorde sur elle : intervalles purs, mais la tonique dérive de proche en proche (remise à zéro au début de la phrase). Sans note commune : accordage absolu.',
+}
+export const LIBELLE_LIAISON: Record<Liaison, string> = { liee: 'Liées et glissées', attaquee: 'Ré-attaquées' }
+export const AIDE_LIAISON: Record<Liaison, string> = {
+  liee: 'Une note gardée d’un accord à l’autre n’est pas ré-attaquée ; si sa hauteur change, elle glisse en 60 ms.',
+  attaquee: 'Toutes les voix sont frappées de nouveau à chaque accord, au bon accordage.',
 }

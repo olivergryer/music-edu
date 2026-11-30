@@ -11,7 +11,7 @@ import { gainPourCrete, partielsDe } from './dsp/synthese.ts'
 import type { EvenementAccord, Planning, Voix } from './dsp/types.ts'
 import { DIAPASON_PAR_DEFAUT } from './dsp/types.ts'
 import { nbSlots, tempsParMesure, type Phrase } from './phrase.ts'
-import { appliquerPivots, type ModePivot } from './pivots.ts'
+import { ancreTonalite, appliquerPivots, RACCORD_HISTORIQUE, type Ancrage, type Liaison } from './pivots.ts'
 import { clicsDecompte, dureeTempsS, realiserPhrase, segmentsDePhrase, sonsDeLEntree, type Realisation } from './realisation.ts'
 
 /** Marge laissée au chirp d'alignement (50 ms) avant le premier clic ou la première note. */
@@ -28,7 +28,9 @@ export type OptionsPlanningPhrase = {
   latenceBoucleMs?: number
   t0Force?: number            // imposer l'instant de départ de la musique (changement de structure à chaud)
   tenuInfini?: boolean        // « Tenir l'accord » : l'entrée 0 sonne sans fin (un seul événement)
-  pivot?: ModePivot           // notes communes entre accords : 'role' (défaut), 'glisse', 'pivot' (voir pivots.ts)
+  ancrage?: Ancrage           // où se place chaque accord : 'tempere' (défaut), 'tonalite', 'pivot' (voir pivots.ts) ; chaque entrée peut avoir le sien
+  liaison?: Liaison           // notes communes : 'attaquee' (défaut) ou 'liee' ; chaque entrée peut avoir la sienne
+  sansGain?: boolean          // ne calcule pas le gain maître (usage « affichage » : dérives, sans audio)
 }
 
 export type PlanningPhrase = {
@@ -65,6 +67,7 @@ export function construirePlanningPhrase(p: Phrase, o: OptionsPlanningPhrase): P
   for (const s of segments) voixParEntree.set(s.index, voixDe(p, s.index, real, diapason, tempUser))
 
   const gainDe = (): number => {
+    if (o.sansGain) return 0
     // gain maître : la crête du mélange (volumes compris) de l'entrée la plus forte vaut `niveauDbfs`
     let gain = Infinity
     for (const v of voixParEntree.values()) {
@@ -86,6 +89,13 @@ export function construirePlanningPhrase(p: Phrase, o: OptionsPlanningPhrase): P
     }
   }
 
+  // cible de l'ancrage « tonalité » : écart juste de la fondamentale par rapport à la tonique ; rien pour un accord tempéré
+  const ancreDe = (index: number): { ancreTonalite?: number } => {
+    const e = p.entrees[index], r = real.get(index)
+    if (!e || !r || e.accordage === 'tempere') return {}
+    const a = ancreTonalite(r.fondamentalePc - e.tonalite.tonique)
+    return a ? { ancreTonalite: a } : {}
+  }
   const evenements: EvenementAccord[] = []
   const heure = (beat: number): number => t0 + beat * noire
   for (let tour = 0; ; tour++) {
@@ -106,13 +116,15 @@ export function construirePlanningPhrase(p: Phrase, o: OptionsPlanningPhrase): P
         if (tDebut >= dureeS - 1e-9) return
         evenements.push({
           tDebut, tFin, accordId: `e${s.index}`, accordage: p.entrees[s.index].accordage,
-          voix: voixParEntree.get(s.index)!, formule: s.formule, attaques: [tDebut], entree: s.index,
+          voix: voixParEntree.get(s.index)!, formule: s.formule, attaques: [tDebut], entree: s.index, ...ancreDe(s.index),
         })
       })
     }
   }
   evenements.sort((a, b) => a.tDebut - b.tDebut)
-  const evenementsFinal = appliquerPivots(evenements, o.pivot ?? 'role')
+  const evenementsFinal = appliquerPivots(evenements, (i: number) => ({
+    ancrage: p.entrees[i]?.ancrage ?? o.ancrage ?? RACCORD_HISTORIQUE.ancrage, liaison: p.entrees[i]?.liaison ?? o.liaison ?? RACCORD_HISTORIQUE.liaison,
+  }))
 
   const gain = gainDe()
 
@@ -134,4 +146,15 @@ export function slotEtTour(pp: PlanningPhrase, t: number): { slot: number; tour:
   const tour = Math.floor(m / pp.nbSlots)
   const dans = m - tour * pp.nbSlots
   return { slot: Math.floor(dans), tour, fraction: dans - Math.floor(dans) }
+}
+
+/**
+ * Dérive de chaque accord par rapport à son accordage, en cents (référence TET-12 : un accord à +3 ¢ sonne 3 ¢
+ * au-dessus de ses cents affichés). Un tour de phrase depuis le début ; 0 pour l'ancrage « tempérées ».
+ */
+export function derivesParEntree(p: Phrase, raccord: { ancrage: Ancrage; liaison: Liaison }, diapason: number, tempUser: readonly number[] = []): Map<number, number> {
+  const { planning } = construirePlanningPhrase(p, { sampleRate: 8000, diapason, tempUser, ancrage: raccord.ancrage, liaison: raccord.liaison, sansGain: true })
+  const m = new Map<number, number>()
+  for (const e of planning.evenements) if (e.entree !== undefined && !m.has(e.entree)) m.set(e.entree, e.decalageCents ?? 0)
+  return m
 }

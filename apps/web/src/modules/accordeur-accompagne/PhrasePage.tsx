@@ -26,6 +26,7 @@ import { entreesVoisines } from './corrections.ts'
 import { DECALAGE_MAX_MS, PAS_DECALAGE_MS } from './decalage.ts'
 import PorteeLive, { HAUTEUR_PORTEE, calculerTetes, largeurPrefixe, type TeteAffichee } from './PorteeLive.tsx'
 import { realiserPhrase } from './realisation.ts'
+import { derivesParEntree } from './planningPhrase.ts'
 import { ecrire, estIPhone, lirePrefsLecture, lireReglagesAccordeur, lireReglagesPage, memoriserPrefsLecture, type ReglagesPage } from './reglagesLocaux.ts'
 import { NEUTRE, ORANGE, carte, pastille } from './stylesAcc.ts'
 import { useRaf } from './useRaf.ts'
@@ -43,7 +44,7 @@ export default function PhrasePage() {
   const majPage = useCallback((p: Partial<ReglagesPage>) => {
     setPageReg(r => {
       const n = { ...r, ...p }
-      ecrire('acc_cle', n.cle); ecrire('acc_affichage', n.affichage); ecrire('acc_vue_accord', n.vueAccord); ecrire('acc_echo', n.echo); ecrire('acc_install_vu', n.installVu ? '1' : '0'); ecrire('acc_moteur', n.moteur); ecrire('acc_pivot', n.pivot)
+      ecrire('acc_cle', n.cle); ecrire('acc_affichage', n.affichage); ecrire('acc_vue_accord', n.vueAccord); ecrire('acc_echo', n.echo); ecrire('acc_install_vu', n.installVu ? '1' : '0'); ecrire('acc_moteur', n.moteur); ecrire('acc_ancrage', n.ancrage); ecrire('acc_liaison', n.liaison)
       return n
     })
   }, [])
@@ -84,7 +85,7 @@ export default function PhrasePage() {
 
   const seg = useReglagesSegmentation()
   const nouveau = useReglagesNouveau()
-  const session = useSession(reg, pageReg.echo, pageReg.moteur, seg.reglages, nouveau.reglages, pageReg.pivot)
+  const session = useSession(reg, pageReg.echo, pageReg.moteur, seg.reglages, nouveau.reglages, { ancrage: pageReg.ancrage, liaison: pageReg.liaison })
   const [slotOuvert, setSlotOuvert] = useState<number | null>(null)
   const [slotSel, setSlotSel] = useState<number | null>(null)
   const [mention, setMention] = useState<string | null>(null)
@@ -98,6 +99,8 @@ export default function PhrasePage() {
   const [lastDeb, setLastDeb] = useState(0)
   void lastDeb
 
+  // décalage de chaque accord (ancrage tonalité ou pivot), en cents par rapport au tempéré : affichée sous les accords et dans l'écran Accord
+  const derives = useMemo(() => derivesParEntree(phrase, { ancrage: pageReg.ancrage, liaison: pageReg.liaison }, reg.diapason, reg.tempUser), [phrase, pageReg.ancrage, pageReg.liaison, reg])
   const X0 = largeurPrefixe(phrase, reg.transpo)
   const n = nbSlots(phrase)
   const joue = session.etat === 'joue'
@@ -259,7 +262,7 @@ export default function PhrasePage() {
                 }}
               />
               <SparklinesJustesse phrase={phrase} pp={pp} ctx={session.ctxRef.current} tetes={tetesVues} points={session.points} X0={X0} LS={LS} seuil={reg.seuil} />
-              <BandeSlots phrase={phrase} transpo={reg.transpo} X0={X0} LS={LS} onOuvrir={k => void ouvrirSlot(k)} onAjouterMesure={() => changer(ajouterMesure(phrase))} registrer={registrerSlot} />
+              <BandeSlots phrase={phrase} derives={derives} transpo={reg.transpo} X0={X0} LS={LS} onOuvrir={k => void ouvrirSlot(k)} onAjouterMesure={() => changer(ajouterMesure(phrase))} registrer={registrerSlot} />
               <div ref={tete} aria-hidden="true" style={{ position: 'absolute', left: 0, top: 6, width: 2, height: HAUTEUR_PORTEE + HAUTEUR_SPARK + 124, background: 'var(--text)', opacity: 0, pointerEvents: 'none', willChange: 'transform' }} />
             </div>
           </div>
@@ -343,7 +346,7 @@ export default function PhrasePage() {
 
       {slotOuvert !== null && (
         <AccordPage
-          phrase={phrase} slot={slotOuvert} session={session} reg={reg} pageReg={pageReg} mode={pageReg.affichage} mention={mention}
+          phrase={phrase} derives={derives} slot={slotOuvert} session={session} reg={reg} pageReg={pageReg} mode={pageReg.affichage} mention={mention}
           onPhrase={(p, m) => { changer(p); setMention(m ?? null) }}
           onSlot={k => { setSlotOuvert(Math.max(0, Math.min(n - 1, k))); setSlotSel(Math.max(0, Math.min(n - 1, k))); setMention(null) }}
           onFermer={() => setSlotOuvert(null)}

@@ -19,6 +19,7 @@ import {
   nbSons, qualiteDiatonique, qualitesProposees,
 } from './qualites.ts'
 import { centsAccordage, realiserPhrase, sonsDeLEntree } from './realisation.ts'
+import { AIDE_ANCRAGE, AIDE_LIAISON, ANCRAGES, LIAISONS, LIBELLE_ANCRAGE, LIBELLE_LIAISON } from './pivots.ts'
 import { ecartBordure, type Referentiel } from './references.ts'
 import { echoEffectif, type ReglagesAccordeur, type ReglagesPage, type VueAccord } from './reglagesLocaux.ts'
 import type { ModeAffichage } from './protocole.ts'
@@ -45,9 +46,12 @@ interface Props {
   mode: ModeAffichage
   onVue: (v: VueAccord) => void
   mention: string | null
+  /** Dérive de chaque accord (¢ par rapport au tempéré, mode pivot), par index d'entrée. */
+  derives: ReadonlyMap<number, number>
 }
 
-export default function AccordPage({ phrase, slot, onPhrase, onSlot, onFermer, session, reg, pageReg, mode, onVue, mention }: Props) {
+
+export default function AccordPage({ phrase, derives, slot, onPhrase, onSlot, onFermer, session, reg, pageReg, mode, onVue, mention }: Props) {
   const entree = entreeDuSlot(phrase, slot)
   const indice = indiceEntreeDuSlot(phrase, slot)
   const explicite = estExplicite(phrase, slot)
@@ -233,6 +237,37 @@ export default function AccordPage({ phrase, slot, onPhrase, onSlot, onFermer, s
               {ACCORDAGES.map(([a, l]) => <button key={a} style={pastille(entree.accordage === a)} onClick={() => changerAccordage(a)} aria-pressed={entree.accordage === a}>{l}</button>)}
               <button style={pastille(false)} onClick={reinitialiser}>Réinitialiser</button>
             </div>
+
+            {explicite && (
+              <>
+                <p style={titreSection}>Position de l’accord (écart au tempéré, TET-12)</p>
+                <div style={rangee}>
+                  <button style={pastille(entree.ancrage === undefined)} onClick={() => modifier(e => { const { ancrage: _a, ...reste } = e; return reste }, false)} aria-pressed={entree.ancrage === undefined}>
+                    Global ({LIBELLE_ANCRAGE[pageReg.ancrage].toLowerCase()})
+                  </button>
+                  {ANCRAGES.map(k => <button key={k} style={pastille(entree.ancrage === k)} onClick={() => modifier(e => ({ ...e, ancrage: k }), false)} aria-pressed={entree.ancrage === k}>{LIBELLE_ANCRAGE[k]}</button>)}
+                </div>
+                <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '4px 0 0' }}>{AIDE_ANCRAGE[entree.ancrage ?? pageReg.ancrage]}</p>
+                <p style={titreSection}>Notes communes avec l’accord précédent</p>
+                <div style={rangee}>
+                  <button style={pastille(entree.liaison === undefined)} onClick={() => modifier(e => { const { liaison: _l, ...reste } = e; return reste }, false)} aria-pressed={entree.liaison === undefined}>
+                    Global ({LIBELLE_LIAISON[pageReg.liaison].toLowerCase()})
+                  </button>
+                  {LIAISONS.map(k => <button key={k} style={pastille(entree.liaison === k)} onClick={() => modifier(e => ({ ...e, liaison: k }), false)} aria-pressed={entree.liaison === k}>{LIBELLE_LIAISON[k]}</button>)}
+                </div>
+                <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '4px 0 0' }}>
+                  {AIDE_LIAISON[entree.liaison ?? pageReg.liaison]}
+                  {entree.ancrage === undefined && entree.liaison === undefined ? ' Suit les réglages globaux ; un choix ici remplace le global pour ce seul raccord.' : ' Un réglage fait à la main ne suit plus le global.'}
+                  {slot === 0 && ' Au début de la phrase, ces réglages concernent le retour de la boucle.'}
+                </p>
+                {(derives.get(indice) ?? 0) !== 0 && (
+                  <p style={{ fontSize: 13, margin: '6px 0 0' }}>
+                    Accord décalé de <strong>{formaterEcart(derives.get(indice)!)}</strong> par rapport au tempéré (TET-12) :{' '}
+                    {sons.map(s => `${noteEcrite(s.midi, ecrite).nom} ${formaterEcart(s.cents + derives.get(indice)!)}`).join(' · ')}
+                  </p>
+                )}
+              </>
+            )}
 
             {explicite && slot !== 0 && (
               <button style={pastille(false, { marginTop: 14, borderColor: '#f87171', color: '#f87171' })} onClick={() => { onPhrase(supprimerEntree(phrase, slot), null) }}>Supprimer l’entrée</button>

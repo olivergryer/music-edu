@@ -4,6 +4,7 @@
 // est surligné en neutre (jamais en orange : l'orange signifierait « trop haut »).
 
 import type { ReactNode } from 'react'
+import { formaterEcart } from './couleurs.ts'
 import { nomCourtEcrit } from './notation.ts'
 import { estExplicite, entreeDuSlot, indiceEntreeDuSlot, nbSlots, positionMesureTemps, type Phrase } from './phrase.ts'
 import { chiffrerEntree, estHorsTonalite } from './qualites.ts'
@@ -13,6 +14,8 @@ const MODES: Record<string, string> = { majeur: 'M', mineur: 'm' }
 
 interface Props {
   phrase: Phrase
+  /** Dérive de chaque accord (¢ par rapport au tempéré, mode pivot), par index d'entrée. */
+  derives?: ReadonlyMap<number, number>
   transpo: string
   X0: number
   LS: number
@@ -23,7 +26,7 @@ interface Props {
   fin?: ReactNode
 }
 
-export default function BandeSlots({ phrase, transpo, X0, LS, onOuvrir, onAjouterMesure, registrer }: Props) {
+export default function BandeSlots({ phrase, derives, transpo, X0, LS, onOuvrir, onAjouterMesure, registrer }: Props) {
   const n = nbSlots(phrase)
   const largeur = X0 + n * LS + 24
   let tonalitePrec = ''
@@ -57,6 +60,9 @@ export default function BandeSlots({ phrase, transpo, X0, LS, onOuvrir, onAjoute
               <span style={{ fontSize: 13, fontWeight: explicite ? 700 : 400, lineHeight: 1.15 }}>{chiffrerEntree(e)}</span>
               <span style={{ fontSize: 12, lineHeight: 1.15 }}>{nomCourtEcrit(e, transpo)}</span>
               <span style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.15 }}>{e.formule}</span>
+              {explicite && derives && Math.abs(derives.get(k) ?? 0) >= 0.05 && (
+                <span style={{ fontSize: 10, color: 'var(--text-muted)', lineHeight: 1.15 }} title="Décalage de l’accord par rapport au tempéré (TET-12)">{formaterEcart(derives.get(k)!)}</span>
+              )}
               {hors && <span style={{ fontSize: 9, border: '1px solid var(--text-muted)', borderRadius: 4, padding: '0 3px', color: 'var(--text-muted)' }}>hors tonalité</span>}
             </button>
             <div style={{ height: 22, textAlign: 'center', fontSize: 12, color: 'var(--text-muted)', paddingTop: 4 }}>{temps}</div>

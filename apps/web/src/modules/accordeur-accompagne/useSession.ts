@@ -16,7 +16,7 @@ import { MoteurWeb, type Resultat } from './moteurAudio.ts'
 import { SuiviNotes } from './notesLive.ts'
 import type { EntreeSlot, Phrase } from './phrase.ts'
 import { construirePlanningPhrase, type PlanningPhrase } from './planningPhrase.ts'
-import type { ModePivot } from './pivots.ts'
+import { RACCORD_HISTORIQUE, type Raccord } from './pivots.ts'
 import type { DepuisRecalcul, ModeAffichage, MoteurDetection, VersRecalcul } from './protocole.ts'
 import { cleTrames, type ReglagesNouveau } from './reglagesNouveau.ts'
 import { realiserPhrase } from './realisation.ts'
@@ -54,11 +54,11 @@ type SansId<T> = T extends unknown ? Omit<T, 'id'> : never
 
 export function useSession(
   reg: ReglagesAccordeur, politiqueEcho: PolitiqueEcho, moteurChoisi: MoteurDetection,
-  reglagesSeg: ReglagesSegmentation, reglagesNouveau: ReglagesNouveau, pivot: ModePivot = 'role',
+  reglagesSeg: ReglagesSegmentation, reglagesNouveau: ReglagesNouveau, raccord: Raccord = RACCORD_HISTORIQUE,
 ) {
   const moteur = useRef<MoteurWeb | null>(null)
-  const pivotRef = useRef(pivot)
-  pivotRef.current = pivot
+  const raccordRef = useRef(raccord)
+  raccordRef.current = raccord
   const ppRef = useRef<PlanningPhrase | null>(null)
   const ctxRef = useRef<ContexteAnnotation | null>(null)
   const suivi = useRef(new SuiviNotes())
@@ -112,7 +112,7 @@ export function useSession(
         planningPhrase: fs => {
           const pp = construirePlanningPhrase(phrase, {
             sampleRate: fs, diapason: reg.diapason, tempUser: reg.tempUser, departSlot: o.tenir ? 0 : o.departSlot,
-            avecDecompte: o.avecDecompte && !o.tenir, dureeS: DUREE_DEROULEE_S, tenuInfini: o.tenir, pivot: pivotRef.current,
+            avecDecompte: o.avecDecompte && !o.tenir, dureeS: DUREE_DEROULEE_S, tenuInfini: o.tenir, ancrage: raccordRef.current.ancrage, liaison: raccordRef.current.liaison,
           })
           ppRef.current = pp
           ctxRef.current = contexte(phrase, pp)

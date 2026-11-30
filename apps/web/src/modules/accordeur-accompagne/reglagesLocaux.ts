@@ -4,7 +4,7 @@
 import type { Referentiel } from './references.ts'
 import type { Cle } from './notation.ts'
 import type { MoteurDetection } from './protocole.ts'
-import { MODES_PIVOT, type ModePivot } from './pivots.ts'
+import { ANCRAGES, LIAISONS, RACCORD_DEFAUT, raccordDepuisAncienMode, type Ancrage, type Liaison } from './pivots.ts'
 
 export interface ReglagesAccordeur {
   diapason: number
@@ -47,11 +47,13 @@ export interface ReglagesPage {
   echo: PolitiqueEcho
   installVu: boolean
   moteur: MoteurDetection
-  pivot: ModePivot            // notes communes entre accords (voir pivots.ts)
+  ancrage: Ancrage            // où se place chaque accord (voir pivots.ts)
+  liaison: Liaison            // notes communes entre accords
 }
 
 export function lireReglagesPage(): ReglagesPage {
-  const c = lire('acc_cle'), a = lire('acc_affichage'), v = lire('acc_vue_accord'), e = lire('acc_echo'), mo = lire('acc_moteur'), pv = lire('acc_pivot')
+  const c = lire('acc_cle'), a = lire('acc_affichage'), v = lire('acc_vue_accord'), e = lire('acc_echo'), mo = lire('acc_moteur'), an = lire('acc_ancrage'), li = lire('acc_liaison')
+  const ancien = raccordDepuisAncienMode(lire('acc_pivot'))      // ancien réglage unique, repris tant que les nouveaux n'existent pas
   return {
     cle: c === 'fa' ? 'fa' : 'sol',
     affichage: a === 'fin' ? 'fin' : 'live',
@@ -59,7 +61,8 @@ export function lireReglagesPage(): ReglagesPage {
     echo: e === 'activee' || e === 'desactivee' ? e : 'auto',
     installVu: lire('acc_install_vu') === '1',
     moteur: mo === 'nouveau' ? 'nouveau' : 'ancien',
-    pivot: MODES_PIVOT.find(m => m === pv) ?? 'role',
+    ancrage: ANCRAGES.find(m => m === an) ?? ancien?.ancrage ?? RACCORD_DEFAUT.ancrage,
+    liaison: LIAISONS.find(m => m === li) ?? ancien?.liaison ?? RACCORD_DEFAUT.liaison,
   }
 }
 
