@@ -295,15 +295,15 @@ export function useSession(
   const rechargerArrangement = useCallback((phrase: Phrase) => {
     const m = moteur.current, pp = ppRef.current
     if (!m || !pp || tenirRef.current) return
-    const t = m.tempsCourant()
-    if (t === null) return
-    const tCoupure = prochaineFrontiere(pp.planning, t, 0.2)
-    if (tCoupure === null) return
     phraseCourante.current = phrase
     const nouveau = construirePlanningPhrase(phrase, {
       sampleRate: pp.planning.sampleRate, diapason: reg.diapason, tempUser: reg.tempUser, departSlot: pp.departSlot, t0Force: pp.t0,
       dureeS: DUREE_DEROULEE_S, latenceBoucleMs: pp.planning.latenceBoucleMs, ancrage: raccordRef.current.ancrage, liaison: raccordRef.current.liaison,
     })
+    // la coupure se choisit APRÈS la construction (qui prend du temps) : sinon elle pourrait déjà être dans le passé
+    const t = m.tempsCourant()
+    const tCoupure = t === null ? null : prochaineFrontiere(pp.planning, t, 0.25)
+    if (tCoupure === null) return
     ppRef.current = { ...pp, planning: nouveau.planning }
     ctxRef.current = contexte(phrase, ppRef.current)
     gainBase.current = nouveau.planning.gain / Math.max(phrase.volume, 1e-6)

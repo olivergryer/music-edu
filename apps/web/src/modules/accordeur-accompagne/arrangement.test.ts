@@ -100,3 +100,55 @@ for (const t of TIMBRES) {
     assert.ok(r.bonnes >= r.total - 1 && r.total >= 6, JSON.stringify(r))
   })
 }
+
+// ── banque d'oscillateurs du thread audio : même signal que la formule exacte, bien moins de calcul ──
+import { BanqueOscillateurs } from './dsp/oscillateurs.ts'
+import { appliquerReglage } from './dsp/reglages.ts'
+
+function rendreParBanque(planning: ReturnType<typeof construirePlanningPhrase>['planning'], n: number, fs: number, n0 = 0): Float32Array {
+  const banque = new BanqueOscillateurs()
+  const out = new Float32Array(n)
+  let idx = 0
+  const ev = planning.evenements
+  for (let i = 0; i < n; i++) {
+    const t = (n0 + i) / fs
+    while (idx < ev.length && t >= ev[idx].tFin) idx++
+    const e = idx < ev.length ? ev[idx] : null
+    if (e && t >= e.tDebut) {
+      const tau = t - e.tDebut
+      if (banque.courant() !== e) banque.init(e, tau, fs)
+      out[i] = planning.gain * banque.echantillon(t, tau)
+    }
+  }
+  return out
+}
+
+test('banque d\'oscillateurs : identique à la synthèse exacte, liaisons et glissements compris, timbre cordes', () => {
+  const fs = 16000
+  const { planning } = construirePlanningPhrase({ ...mozart, timbreBasse: 'cordes', timbreMain: 'creux' }, { sampleRate: fs, avecDecompte: false, dureeS: 6, ancrage: 'pivot', liaison: 'liee' })
+  const n = 5 * fs
+  const exact = rendrePlayback(planning, n), banque = rendreParBanque(planning, n, fs)
+  let ecart = 0, crete = 0
+  for (let i = 0; i < n; i++) { ecart = Math.max(ecart, Math.abs(exact[i] - banque[i])); crete = Math.max(crete, Math.abs(exact[i])) }
+  assert.ok(crete > 0.05 && ecart < 1e-4 * crete, `écart ${ecart} pour une crête de ${crete}`)
+})
+
+test('banque d\'oscillateurs : identique aussi après un réglage à chaud (coupure + transition de 30 ms) et un remplacement de planning', () => {
+  const fs = 16000
+  const { planning } = construirePlanningPhrase({ ...une, tempo: 120 }, { sampleRate: fs, dureeS: 4 })
+  const regle = appliquerReglage(planning, 0, '3', { cents: 20, volume: 0.4 }, 1.0)
+  const n = 3 * fs
+  const exact = rendrePlayback(regle, n), banque = rendreParBanque(regle, n, fs)
+  let ecart = 0, crete = 0
+  for (let i = 0; i < n; i++) { ecart = Math.max(ecart, Math.abs(exact[i] - banque[i])); crete = Math.max(crete, Math.abs(exact[i])) }
+  assert.ok(crete > 0.05 && ecart < 1e-4 * crete, `écart ${ecart} pour une crête de ${crete}`)
+})
+
+test('banque d\'oscillateurs : bien moins de calcul que la formule exacte', () => {
+  const fs = 48000
+  const { planning } = construirePlanningPhrase({ ...mozart, timbreBasse: 'cordes', timbreMain: 'cordes' }, { sampleRate: fs, dureeS: 8, ancrage: 'pivot', liaison: 'liee' })
+  const n = 2 * fs
+  const t0 = performance.now(); rendrePlayback(planning, n); const exact = performance.now() - t0
+  const t1 = performance.now(); rendreParBanque(planning, n, fs); const banque = performance.now() - t1
+  assert.ok(banque < exact / 2, `banque ${banque.toFixed(0)} ms, exact ${exact.toFixed(0)} ms`)
+})

@@ -57,10 +57,11 @@ export default function PhrasePage() {
   // boucle, volume et arrangement (octaves, timbres) sont des réglages de la page : ils ne dépendent pas de la phrase choisie
   const [prefs, setPrefs] = useState(lirePrefsLecture)
   const majPrefs = useCallback((m: Partial<typeof prefs>) => setPrefs(r => { const n = { ...r, ...m }; memoriserPrefsLecture(n); return n }), [])
-  const phrase = useMemo(() => ({
-    ...phraseChoisie, boucle: prefs.boucle, volume: prefs.volume,
-    octaveBasse: prefs.octaveBasse, octaveMain: prefs.octaveMain, timbreBasse: prefs.timbreBasse, timbreMain: prefs.timbreMain,
-  }), [phraseChoisie, prefs])
+  // « structure » = tout sauf boucle et volume : glisser le volume ne doit pas recalculer l'arrangement (réalisation, décalages)
+  const phraseStructure = useMemo(() => ({
+    ...phraseChoisie, octaveBasse: prefs.octaveBasse, octaveMain: prefs.octaveMain, timbreBasse: prefs.timbreBasse, timbreMain: prefs.timbreMain,
+  }), [phraseChoisie, prefs.octaveBasse, prefs.octaveMain, prefs.timbreBasse, prefs.timbreMain])
+  const phrase = useMemo(() => ({ ...phraseStructure, boucle: prefs.boucle, volume: prefs.volume }), [phraseStructure, prefs.boucle, prefs.volume])
   const lectureSeule = PHRASES_FOURNIES.some(p => p.id === phrase.id)
 
   const enregistrer = useCallback((liste: Phrase[]) => { setPerso(liste); sauverPhrases(liste) }, [])
@@ -111,7 +112,7 @@ export default function PhrasePage() {
   void lastDeb
 
   // décalage de chaque accord (ancrage tonalité ou pivot), en cents par rapport au tempéré : affichée sous les accords et dans l'écran Accord
-  const derives = useMemo(() => derivesParEntree(phrase, { ancrage: pageReg.ancrage, liaison: pageReg.liaison }, reg.diapason, reg.tempUser), [phrase, pageReg.ancrage, pageReg.liaison, reg])
+  const derives = useMemo(() => derivesParEntree(phraseStructure, { ancrage: pageReg.ancrage, liaison: pageReg.liaison }, reg.diapason, reg.tempUser), [phraseStructure, pageReg.ancrage, pageReg.liaison, reg])
   const X0 = largeurPrefixe(phrase, reg.transpo)
   const n = nbSlots(phrase)
   const joue = session.etat === 'joue'
@@ -199,7 +200,7 @@ export default function PhrasePage() {
   // ── échelle du mode (zone 1) ──
   const entreeAud = entreeDuSlot(phrase, Math.min(slotAudible, n - 1))
   const ecriteAud = tonaliteEcrite(entreeAud.tonalite, reg.transpo)
-  const real = useMemo(() => realiserPhrase(phrase), [phrase])
+  const real = useMemo(() => realiserPhrase(phraseStructure), [phraseStructure])
   const indiceAud = (() => { let c = 0; for (const i of Object.keys(phrase.entrees).map(Number).sort((a, b) => a - b)) if (i <= slotAudible) c = i; return c })()
   const sonsAccord = (real.get(indiceAud)?.voix ?? []).map(v => (((v.midi - entreeAud.tonalite.tonique) % 12) + 12) % 12)
   const nomTonalite = `${ecriteAud.nomTonique} ${ecriteAud.mode === 'majeur' ? 'majeur' : 'mineur'}`

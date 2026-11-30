@@ -3,7 +3,7 @@
 // native (Capacitor) pourra remplacer `MoteurWeb` sans toucher à l'analyse ni aux pages.
 
 import { construirePlanning, type OptionsPlanning } from './dsp/synthese.ts'
-import type { Reglage } from './dsp/reglages.ts'
+import { remplacerAPartirDe, type Reglage } from './dsp/reglages.ts'
 import type { EtatStrobe, NoteFinale, Planning, TrameAnalyse } from './dsp/types.ts'
 import { latenceSortieS, tempsAudible } from './temps.ts'
 import type { ReglagesSegmentation } from '../../profilsSegmentation.ts'
@@ -167,8 +167,16 @@ export class MoteurWeb implements MoteurAudioAccompagne {
   }
 
   remplacerPlanning(nouveau: Planning, tCoupure: number): void {
-    this.planning = nouveau
-    const m: VersWorklet = { type: 'futur', planning: nouveau, tCoupure }
+    // Le worklet (thread audio) et le Worker appliquent `remplacerAPartirDe` : seuls les événements à partir de la coupure
+    // comptent, on n'envoie donc que ceux-là (le message est cloné deux fois, dont une sur le thread audio).
+    if (this.planning) this.planning = remplacerAPartirDe(this.planning, nouveau, tCoupure)
+    else this.planning = nouveau
+    const suite: Planning = {
+      ...nouveau,
+      evenements: nouveau.evenements.filter(e => e.tDebut >= tCoupure - 1e-9),
+      clics: (nouveau.clics ?? []).filter(c => c.t >= tCoupure),
+    }
+    const m: VersWorklet = { type: 'futur', planning: suite, tCoupure }
     this.noeud?.port.postMessage(m)
   }
 

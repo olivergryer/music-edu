@@ -80,6 +80,17 @@ export type Raccords = Raccord | ((entree: number) => Raccord)
 
 export function appliquerPivots(evenements: readonly EvenementAccord[], raccords: Raccords): EvenementAccord[] {
   const raccordDe = typeof raccords === 'function' ? raccords : () => raccords
+  // Les tours de boucle et les ré-attaques d'un même accord produisent des voix identiques : on partage les tableaux
+  // (un clone structuré vers le worklet et le Worker les copie une seule fois, et la mémoire reste petite).
+  const decalees = new Map<Voix[], Map<number, Voix[]>>()
+  const decaler = (voix: Voix[], d: number): Voix[] => {
+    let m = decalees.get(voix); if (!m) { m = new Map(); decalees.set(voix, m) }
+    let r = m.get(d); if (!r) { r = voix.map(v => decalerVoix(v, d)); m.set(d, r) }
+    return r
+  }
+  const liees = new Map<string, Voix[]>()
+  const idDe = new Map<object, number>()
+  const id = (o: object): number => { let k = idDe.get(o); if (k === undefined) { k = idDe.size; idDe.set(o, k) } return k }
   const sortie: EvenementAccord[] = []
   let decalage = 0
   for (let i = 0; i < evenements.length; i++) {
@@ -88,7 +99,7 @@ export function appliquerPivots(evenements: readonly EvenementAccord[], raccords
     const nouvelAccord = !!a && a.entree !== undefined && brut.entree !== undefined && a.entree !== brut.entree
     if (!a || !nouvelAccord) {
       // premier événement, ou ré-attaque du même accord : l'accord garde son décalage courant
-      sortie.push(decalage ? { ...brut, voix: brut.voix.map(v => decalerVoix(v, decalage)), decalageCents: decalage } : brut)
+      sortie.push(decalage ? { ...brut, voix: decaler(brut.voix, decalage), decalageCents: decalage } : brut)
       continue
     }
     const { ancrage, liaison } = raccordDe(brut.entree!)
@@ -99,11 +110,17 @@ export function appliquerPivots(evenements: readonly EvenementAccord[], raccords
     else if (ancrage === 'tonalite') decalage = brut.ancreTonalite ?? 0
     else decalage = boucle || !communes.length ? 0
       : communes.reduce((s, j) => s + 1200 * Math.log2(a.voix[j].freqHz / brut.voix[j].freqHz), 0) / communes.length
-    const voix = brut.voix.map(v => decalerVoix(v, decalage))
+    const voix = decalage ? decaler(brut.voix, decalage) : brut.voix
     const marque = decalage ? { decalageCents: decalage } : {}
     if (liaison === 'attaquee' || !communes.length) { sortie.push(decalage ? { ...brut, voix, ...marque } : brut); continue }
-    const lies = voix.map((v, j) => (communes.includes(j) ? { ...v, lieAvant: true, partiels: partielsLies(a, a.voix[j], v) } : v))
-    sortie[i - 1] = { ...a, voix: a.voix.map((v, j) => (communes.includes(j) ? { ...v, lieApres: true } : v)) }
+    // même paire d'accords, même durée du premier : mêmes voix liées (un tour de boucle après l'autre)
+    const cleLien = `${id(a.voix)}|${id(voix)}|${(a.tFin - a.tDebut).toFixed(6)}|${a.glissS ?? 0}|${communes.join(',')}`
+    let lies = liees.get(cleLien)
+    if (!lies) { lies = voix.map((v, j) => (communes.includes(j) ? { ...v, lieAvant: true, partiels: partielsLies(a, a.voix[j], v) } : v)); liees.set(cleLien, lies) }
+    const cleFin = `fin|${id(a.voix)}|${communes.join(',')}`
+    let finLiee = liees.get(cleFin)
+    if (!finLiee) { finLiee = a.voix.map((v, j) => (communes.includes(j) ? { ...v, lieApres: true } : v)); liees.set(cleFin, finLiee) }
+    sortie[i - 1] = { ...a, voix: finLiee }
     sortie.push({ ...brut, voix: lies, glissS: GLISSE_PIVOT_S, ...marque })
   }
   return sortie

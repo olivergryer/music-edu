@@ -92,15 +92,36 @@ export function signalClic(tau: number, accent: boolean): number {
   return 0.5 * Math.exp(-tau / 0.008) * Math.sin(2 * Math.PI * (accent ? 1500 : 1000) * tau)
 }
 
-/** Gain maître tel que la crête du mélange vaille `dbfs` (−24, −12, −6). */
+/** Crêtes déjà calculées (clé = fréquences, amplitudes et phases des partiels) : un rechargement à chaud ne recalcule que ce qui change. */
+const cacheCrete = new Map<string, number>()
+
+/**
+ * Gain maître tel que la crête du mélange vaille `dbfs` (−24, −12, −6). La crête se mesure sur 0,5 s ; chaque partiel est
+ * engendré par récurrence (rotation), une trentaine de fois plus vite que `Math.sin`, et le résultat est mémorisé.
+ */
 export function gainPourCrete(voix: Voix[], dbfs: number, fs = 32000): number {
-  let crete = 0
-  const n = fs   // 1 s
-  for (let i = 0; i < n; i++) {
-    const t = i / fs
-    let s = 0
-    for (const v of voix) for (const p of v.partiels) s += p.amp * Math.sin(2 * Math.PI * p.freqHz * t + p.phase0)
-    if (Math.abs(s) > crete) crete = Math.abs(s)
+  let cle = String(fs)
+  for (const v of voix) for (const p of v.partiels) cle += `|${p.freqHz.toFixed(4)}:${p.amp.toFixed(6)}:${p.phase0}`
+  let crete = cacheCrete.get(cle)
+  if (crete === undefined) {
+    const n = Math.round(fs / 2)   // 0,5 s : la crête d'une somme de partiels stationnaires est atteinte bien avant
+    const somme = new Float64Array(n)
+    for (const v of voix) for (const p of v.partiels) {
+      if (!p.amp) continue
+      const w = 2 * Math.PI * p.freqHz / fs
+      const cw = Math.cos(w), sw = Math.sin(w)
+      let s = Math.sin(p.phase0), c = Math.cos(p.phase0)
+      for (let i = 0; i < n; i++) {
+        somme[i] += p.amp * s
+        const ns = s * cw + c * sw
+        c = c * cw - s * sw
+        s = ns
+      }
+    }
+    crete = 0
+    for (let i = 0; i < n; i++) { const a = Math.abs(somme[i]); if (a > crete) crete = a }
+    if (cacheCrete.size > 200) cacheCrete.clear()
+    cacheCrete.set(cle, crete)
   }
   return crete > 0 ? Math.pow(10, dbfs / 20) / crete : 0
 }

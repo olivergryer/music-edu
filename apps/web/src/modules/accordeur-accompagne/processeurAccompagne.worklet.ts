@@ -8,7 +8,8 @@
 
 import { genererChirp } from './dsp/chirp.ts'
 import { appliquerReglage, remplacerAPartirDe } from './dsp/reglages.ts'
-import { contributionPartiel, enveloppeVoix, signalClic, voixSonnantes, DUREE_CLIC_S } from './dsp/synthese.ts'
+import { BanqueOscillateurs } from './dsp/oscillateurs.ts'
+import { signalClic, voixSonnantes, DUREE_CLIC_S } from './dsp/synthese.ts'
 import { Strobe } from './dsp/strobe.ts'
 import type { EvenementAccord, Planning } from './dsp/types.ts'
 import type { DepuisWorklet, VersWorklet, WorkerVersWorklet, WorkletVersWorker } from './protocole.ts'
@@ -27,6 +28,7 @@ const PERIODE_STROBE_S = 1 / 60
 
 class ProcesseurAccompagne extends AudioWorkletProcessor {
   private planning: Planning | null = null
+  private banque = new BanqueOscillateurs()
   private portWorker: MessagePort | null = null
   private actif = false
   private frameDepart = 0
@@ -129,15 +131,8 @@ class ProcesseurAccompagne extends AudioWorkletProcessor {
       const e = this.idx < ev.length ? ev[this.idx] : null
       if (e && t >= e.tDebut) {
         const tau = t - e.tDebut
-        let acc = 0
-        for (const v of e.voix) {
-          const env = enveloppeVoix(t, e, v)
-          if (env === 0) continue
-          let sv = 0
-          for (const p of v.partiels) sv += contributionPartiel(p, tau, e.glissS)
-          acc += env * sv
-        }
-        s += gain * acc
+        if (this.banque.courant() !== e) this.banque.init(e, tau, fs)
+        s += gain * this.banque.echantillon(t, tau)
         if (e !== this.evStrobe) { this.evStrobe = e; this.strobe.definirVoix(voixSonnantes(e).map(v => v.freqHz)) }
       }
       for (const c of sortie) c[i] = s
