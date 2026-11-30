@@ -7,6 +7,7 @@
 
 import { noteNameToPC } from '../../accordeurUtils.js'
 import type { Degre, Mode, Renversement } from '../harmonie/types.ts'
+import type { Timbre } from './dsp/types.ts'
 import { ANCRAGES, LIAISONS, raccordDepuisAncienMode, type Ancrage, type Liaison } from './pivots.ts'
 import { qualiteDiatonique, renversementValide } from './qualites.ts'
 
@@ -52,6 +53,11 @@ export interface Phrase {
   decompte: 0 | 1
   registre: -12 | 0 | 12
   volume: number            // 0–1
+  // Arrangement : réglages de la PAGE (octaves et timbres des deux mains), injectés au moment de l'affichage ; absents = 0 / standard.
+  octaveBasse?: number      // décalage de la basse, en octaves
+  octaveMain?: number       // décalage des trois voix du dessus (« main droite »), en octaves
+  timbreBasse?: Timbre
+  timbreMain?: Timbre
   entrees: Record<number, EntreeSlot>   // clé = index du temps ; l'index 0 est obligatoire
 }
 

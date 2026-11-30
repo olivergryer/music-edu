@@ -2,6 +2,7 @@
 // 8 partiels d'amplitude 1/k, phase 0 à chaque attaque. Enveloppe : attaque 20 ms,
 // relâchement 50 ms ; ni vibrato, ni trémolo, ni chorus, ni réverbération.
 
+import { profilTimbre } from './timbres.ts'
 import {
   DIAPASON_PAR_DEFAUT, midiVersHz,
   type Accordage, type EvenementAccord, type Formule, type Partiel, type Planning, type Voix,
@@ -50,10 +51,11 @@ export function enveloppe(t: number, ev: Pick<EvenementAccord, 'tDebut' | 'tFin'
 }
 
 /** Enveloppe d'une voix : comme `enveloppe`, sauf que la voix peut être liée à l'événement voisin (note commune tenue). */
-export function enveloppeVoix(t: number, ev: Pick<EvenementAccord, 'tDebut' | 'tFin' | 'continuiteAvant' | 'continuiteApres'>, v: Pick<Voix, 'lieAvant' | 'lieApres'>): number {
+export function enveloppeVoix(t: number, ev: Pick<EvenementAccord, 'tDebut' | 'tFin' | 'continuiteAvant' | 'continuiteApres'>, v: Pick<Voix, 'lieAvant' | 'lieApres' | 'timbre'>): number {
   if (t < ev.tDebut || t >= ev.tFin) return 0
-  const a = ev.continuiteAvant || v.lieAvant ? 1 : Math.min(1, (t - ev.tDebut) / ATTAQUE_S)
-  const r = ev.continuiteApres || v.lieApres ? 1 : Math.min(1, (ev.tFin - t) / RELACHEMENT_S)
+  const pr = profilTimbre(v.timbre)
+  const a = ev.continuiteAvant || v.lieAvant ? 1 : Math.min(1, (t - ev.tDebut) / pr.attaqueS)
+  const r = ev.continuiteApres || v.lieApres ? 1 : Math.min(1, (ev.tFin - t) / pr.relachementS)
   return Math.min(a, r)
 }
 

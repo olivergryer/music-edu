@@ -3,6 +3,8 @@
 
 import type { Referentiel } from './references.ts'
 import type { Cle } from './notation.ts'
+import { TIMBRES } from './dsp/timbres.ts'
+import type { Timbre } from './dsp/types.ts'
 import type { MoteurDetection } from './protocole.ts'
 import { ANCRAGES, LIAISONS, RACCORD_DEFAUT, raccordDepuisAncienMode, type Ancrage, type Liaison } from './pivots.ts'
 
@@ -81,16 +83,38 @@ export function echoEffectif(p: PolitiqueEcho): 'activee' | 'desactivee' {
 }
 
 /**
- * Boucle et volume de l'accompagnement : réglages de la page, indépendants de la phrase choisie
- * (le tempo, lui, fait partie de la phrase).
+ * Boucle, volume et arrangement (octaves et timbres des deux mains) : réglages de la page, indépendants de la
+ * phrase choisie (le tempo, lui, fait partie de la phrase).
  */
-export interface PrefsLecture { boucle: boolean; volume: number }
+export interface PrefsLecture {
+  boucle: boolean
+  volume: number
+  octaveBasse: number     // décalage de la basse, en octaves
+  octaveMain: number      // décalage des trois voix du dessus (« main droite »), en octaves
+  timbreBasse: Timbre
+  timbreMain: Timbre
+}
+
+export const OCTAVE_MIN = -1
+export const OCTAVE_MAX = 2
+
+function lireOctave(cle: string): number {
+  const v = parseInt(lire(cle) ?? '', 10)
+  return Number.isInteger(v) && v >= OCTAVE_MIN && v <= OCTAVE_MAX ? v : 0
+}
+const lireTimbre = (cle: string): Timbre => TIMBRES.find(t => t === lire(cle)) ?? 'standard'
 
 export function lirePrefsLecture(): PrefsLecture {
   const v = parseFloat(lire('acc_volume') ?? '')
-  return { boucle: lire('acc_boucle') !== '0', volume: Number.isFinite(v) && v >= 0 && v <= 1 ? v : 0.8 }
+  return {
+    boucle: lire('acc_boucle') !== '0', volume: Number.isFinite(v) && v >= 0 && v <= 1 ? v : 0.8,
+    octaveBasse: lireOctave('acc_octave_basse'), octaveMain: lireOctave('acc_octave_main'),
+    timbreBasse: lireTimbre('acc_timbre_basse'), timbreMain: lireTimbre('acc_timbre_main'),
+  }
 }
 
 export function memoriserPrefsLecture(p: PrefsLecture): void {
   ecrire('acc_boucle', p.boucle ? '1' : '0'); ecrire('acc_volume', String(p.volume))
+  ecrire('acc_octave_basse', String(p.octaveBasse)); ecrire('acc_octave_main', String(p.octaveMain))
+  ecrire('acc_timbre_basse', p.timbreBasse); ecrire('acc_timbre_main', p.timbreMain)
 }

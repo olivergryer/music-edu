@@ -8,7 +8,8 @@
 // écarte la zone de transition, comme pour une attaque du playback.
 
 import type { EvenementAccord, Partiel, Planning, Voix } from './types.ts'
-import { phasePartiel, ampPartiel, partielsDe } from './synthese.ts'
+import { phasePartiel, ampPartiel } from './synthese.ts'
+import { partielsDeTimbre } from './timbres.ts'
 
 export const GLISSEMENT_S = 0.030
 
@@ -20,7 +21,7 @@ function voixReglee(v: Voix, r: Reglage, de: { p: Partiel[]; tau: number; glissS
   const freqHz = v.freqHz * Math.pow(2, (cents - v.cents) / 1200)
   const volume = r.volume ?? v.volume ?? 1
   const muet = r.muet ?? v.muet ?? false
-  const base = partielsDe(freqHz)
+  const base = partielsDeTimbre(freqHz, v.timbre)
   const partiels: Partiel[] = base.map((b, i) => {
     const ampBase = b.amp * volume * (muet ? 0 : 1)
     const q = de?.p[i]
@@ -69,7 +70,10 @@ export function remplacerAPartirDe(ancien: Planning, nouveau: Planning, tCoupure
     .filter(e => e.tDebut < tCoupure)
     // une voix liée à l'événement suivant (note commune) ne doit pas rester sans relâchement si cet événement est remplacé
     .map(e => (e.tFin > tCoupure - 1e-9 ? { ...e, tFin: Math.min(e.tFin, tCoupure), voix: e.voix.map(v => (v.lieApres ? { ...v, lieApres: false } : v)) } : e))
-  const suite = nouveau.evenements.filter(e => e.tDebut >= tCoupure - 1e-9)
+  // l'événement du nouveau planning qui prend le relais ne peut pas être lié à un événement qui n'existe plus
+  const suite = nouveau.evenements.filter(e => e.tDebut >= tCoupure - 1e-9).map(e => (
+    Math.abs(e.tDebut - tCoupure) < 1e-6 && e.voix.some(v => v.lieAvant)
+      ? { ...e, glissS: undefined, voix: e.voix.map(v => (v.lieAvant ? { ...v, lieAvant: false } : v)) } : e))
   const clics = [...(ancien.clics ?? []).filter(c => c.t < tCoupure), ...(nouveau.clics ?? []).filter(c => c.t >= tCoupure)]
   return { ...nouveau, latenceBoucleMs: ancien.latenceBoucleMs, evenements: [...garde, ...suite], clics }
 }

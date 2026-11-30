@@ -8,7 +8,8 @@ import { couleurEcart, formaterEcart } from './couleurs.ts'
 import { noteEcrite, tonaliteEcrite } from './notation.ts'
 import { nomCourt } from './qualites.ts'
 import type { Phrase } from './phrase.ts'
-import type { PolitiqueEcho, ReglagesAccordeur, ReglagesPage } from './reglagesLocaux.ts'
+import { OCTAVE_MAX, OCTAVE_MIN, type PolitiqueEcho, type PrefsLecture, type ReglagesAccordeur, type ReglagesPage } from './reglagesLocaux.ts'
+import { PROFILS_TIMBRE, TIMBRES } from './dsp/timbres.ts'
 import { AIDE_ANCRAGE, AIDE_LIAISON, ANCRAGES, LIAISONS, LIBELLE_ANCRAGE, LIBELLE_LIAISON } from './pivots.ts'
 import { SectionNouveau, SectionSegmentation } from './ReglagesSegmentation.tsx'
 import type { EtatNouveau } from './useReglagesNouveau.ts'
@@ -114,6 +115,8 @@ interface ReglProps {
   reg: ReglagesAccordeur
   pageReg: ReglagesPage
   onChange: (p: Partial<ReglagesPage>) => void
+  prefs: PrefsLecture
+  onPrefs: (p: Partial<PrefsLecture>) => void
   latenceMs: number | null
   seg: EtatSegmentation
   nouveau: EtatNouveau
@@ -121,7 +124,10 @@ interface ReglProps {
   onAide: () => void
 }
 
-export function FeuilleReglages({ reg, pageReg, onChange, latenceMs, seg, nouveau, onFermer, onAide }: ReglProps) {
+const octaves = Array.from({ length: OCTAVE_MAX - OCTAVE_MIN + 1 }, (_, i) => OCTAVE_MIN + i)
+const libelleOctave = (o: number): string => (o === 0 ? 'Normal' : `${o > 0 ? '+' : '−'}${Math.abs(o)} oct.`)
+
+export function FeuilleReglages({ reg, pageReg, onChange, prefs, onPrefs, latenceMs, seg, nouveau, onFermer, onAide }: ReglProps) {
   const echo: [PolitiqueEcho, string][] = [['auto', 'Auto'], ['activee', 'Activée'], ['desactivee', 'Désactivée']]
   return (
     <Fenetre titre="Réglages" onFermer={onFermer} enfants={
@@ -134,6 +140,25 @@ export function FeuilleReglages({ reg, pageReg, onChange, latenceMs, seg, nouvea
         <p style={titreSection}>Annulation d’écho du micro</p>
         <div style={rangee}>{echo.map(([k, l]) => <button key={k} style={pastille(pageReg.echo === k)} onClick={() => onChange({ echo: k })}>{l}</button>)}</div>
         <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '4px 0 0' }}>Auto : activée sur iPhone et iPad, désactivée ailleurs. Activée sur ordinateur, elle peut effacer ton jeu.</p>
+        <p style={titreSection}>Arrangement : octave des basses</p>
+        <div style={rangee}>
+          {octaves.map(o => <button key={o} style={pastille(prefs.octaveBasse === o)} onClick={() => onPrefs({ octaveBasse: o })} aria-pressed={prefs.octaveBasse === o}>{libelleOctave(o)}</button>)}
+        </div>
+        <p style={titreSection}>Arrangement : octave main droite</p>
+        <div style={rangee}>
+          {octaves.map(o => <button key={o} style={pastille(prefs.octaveMain === o)} onClick={() => onPrefs({ octaveMain: o })} aria-pressed={prefs.octaveMain === o}>{libelleOctave(o)}</button>)}
+        </div>
+        <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '4px 0 0' }}>La main droite regroupe les trois voix du dessus, qui gardent leurs espacements. Une basse très grave n’est pas reproduite par un petit haut-parleur. S’applique au prochain accord pendant le jeu.</p>
+        <p style={titreSection}>Timbre des basses</p>
+        <div style={rangee}>
+          {TIMBRES.map(t => <button key={t} style={pastille(prefs.timbreBasse === t)} onClick={() => onPrefs({ timbreBasse: t })} aria-pressed={prefs.timbreBasse === t}>{PROFILS_TIMBRE[t].libelle}</button>)}
+        </div>
+        <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '4px 0 0' }}>{PROFILS_TIMBRE[prefs.timbreBasse].aide}</p>
+        <p style={titreSection}>Timbre main droite</p>
+        <div style={rangee}>
+          {TIMBRES.map(t => <button key={t} style={pastille(prefs.timbreMain === t)} onClick={() => onPrefs({ timbreMain: t })} aria-pressed={prefs.timbreMain === t}>{PROFILS_TIMBRE[t].libelle}</button>)}
+        </div>
+        <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '4px 0 0' }}>{PROFILS_TIMBRE[prefs.timbreMain].aide} Tous les timbres sont stationnaires, sans vibrato : l’accord reste réglable en intonation juste et soustractible par l’analyse.</p>
         <p style={titreSection}>Position des accords (écart au tempéré, TET-12)</p>
         <div style={rangee}>
           {ANCRAGES.map(k => <button key={k} style={pastille(pageReg.ancrage === k)} onClick={() => onChange({ ancrage: k })}>{LIBELLE_ANCRAGE[k]}</button>)}
@@ -144,7 +169,7 @@ export function FeuilleReglages({ reg, pageReg, onChange, latenceMs, seg, nouvea
           {LIAISONS.map(k => <button key={k} style={pastille(pageReg.liaison === k)} onClick={() => onChange({ liaison: k })}>{LIBELLE_LIAISON[k]}</button>)}
         </div>
         <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '4px 0 0' }}>
-          {AIDE_LIAISON[pageReg.liaison]} Ces deux réglages se changent aussi accord par accord (écran Accord) ; ils sont pris en compte au prochain départ.
+          {AIDE_LIAISON[pageReg.liaison]} Ces deux réglages se changent aussi accord par accord (écran Accord) ; ils sont pris en compte au prochain accord pendant le jeu.
         </p>
         <SectionSegmentation seg={seg} />
         <SectionNouveau nouveau={nouveau} />

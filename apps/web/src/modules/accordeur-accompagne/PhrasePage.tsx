@@ -54,10 +54,13 @@ export default function PhrasePage() {
   const [courante, setCourante] = useState<string>(() => chargerPhraseCourante() ?? PHRASES_FOURNIES[0].id)
   const toutes = useMemo(() => [...PHRASES_FOURNIES, ...perso], [perso])
   const phraseChoisie = toutes.find(p => p.id === courante) ?? PHRASES_FOURNIES[0]
-  // boucle et volume sont des réglages de la page : ils ne dépendent pas de la phrase choisie
+  // boucle, volume et arrangement (octaves, timbres) sont des réglages de la page : ils ne dépendent pas de la phrase choisie
   const [prefs, setPrefs] = useState(lirePrefsLecture)
   const majPrefs = useCallback((m: Partial<typeof prefs>) => setPrefs(r => { const n = { ...r, ...m }; memoriserPrefsLecture(n); return n }), [])
-  const phrase = useMemo(() => ({ ...phraseChoisie, boucle: prefs.boucle, volume: prefs.volume }), [phraseChoisie, prefs])
+  const phrase = useMemo(() => ({
+    ...phraseChoisie, boucle: prefs.boucle, volume: prefs.volume,
+    octaveBasse: prefs.octaveBasse, octaveMain: prefs.octaveMain, timbreBasse: prefs.timbreBasse, timbreMain: prefs.timbreMain,
+  }), [phraseChoisie, prefs])
   const lectureSeule = PHRASES_FOURNIES.some(p => p.id === phrase.id)
 
   const enregistrer = useCallback((liste: Phrase[]) => { setPerso(liste); sauverPhrases(liste) }, [])
@@ -86,6 +89,14 @@ export default function PhrasePage() {
   const seg = useReglagesSegmentation()
   const nouveau = useReglagesNouveau()
   const session = useSession(reg, pageReg.echo, pageReg.moteur, seg.reglages, nouveau.reglages, { ancrage: pageReg.ancrage, liaison: pageReg.liaison })
+  // arrangement ou raccord modifié pendant le jeu : pris en compte au prochain accord
+  const phraseRef = useRef(phrase)
+  phraseRef.current = phrase
+  const { etat: etatSession, rechargerArrangement } = session
+  useEffect(() => {
+    if (etatSession === 'joue') rechargerArrangement(phraseRef.current)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefs.octaveBasse, prefs.octaveMain, prefs.timbreBasse, prefs.timbreMain, pageReg.ancrage, pageReg.liaison])
   const [slotOuvert, setSlotOuvert] = useState<number | null>(null)
   const [slotSel, setSlotSel] = useState<number | null>(null)
   const [mention, setMention] = useState<string | null>(null)
@@ -365,7 +376,7 @@ export default function PhrasePage() {
           onFermer={() => setMenu(false)}
         />
       )}
-      {reglages && <FeuilleReglages reg={reg} pageReg={pageReg} onChange={majPage} latenceMs={session.latenceMs} seg={seg} nouveau={nouveau} onFermer={() => setReglages(false)} onAide={() => { setReglages(false); setAide(true) }} />}
+      {reglages && <FeuilleReglages reg={reg} pageReg={pageReg} onChange={majPage} prefs={prefs} onPrefs={majPrefs} latenceMs={session.latenceMs} seg={seg} nouveau={nouveau} onFermer={() => setReglages(false)} onAide={() => { setReglages(false); setAide(true) }} />}
       {(aide || !pageReg.installVu) && <EcranInstallation aide={aide} onFermer={() => { setAide(false); majPage({ installVu: true }) }} />}
     </div>
   )

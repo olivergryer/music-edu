@@ -62,17 +62,18 @@ export function realiserEntree(e: EntreeSlot, basseCible: number = BASSE_INITIAL
 }
 
 /** Rôles, intervalles et doublure d'une disposition [basse, ténor, alto, soprano] (hauteurs avant registre). */
-function realisationDeHauteurs(e: EntreeSlot, hauteurs: readonly number[], registre: number): Realisation {
+function realisationDeHauteurs(e: EntreeSlot, hauteurs: readonly number[], registre: number, octaveBasse = 0, octaveMain = 0): Realisation {
   const iv = QUALITES[e.qualite].intervalles
   const fondamentalePc = (e.tonalite.tonique + fondamentaleRelative(e.tonalite.mode, e.degre)) % 12
   const vus = new Set<number>()
-  const voix: VoixReelle[] = hauteurs.map((midi) => {
+  const voix: VoixReelle[] = hauteurs.map((midi, n) => {
     const intervalle = (((midi - fondamentalePc) % 12) + 12) % 12
     const idx = iv.findIndex((v) => v % 12 === intervalle)
     if (idx < 0) throw new Error(`realiserEntree : son ${midi} hors de la qualité ${e.qualite}`)
     const doublee = vus.has(idx)
     vus.add(idx)
-    return { midi: midi + registre, role: ROLES[idx], intervalle, doublee }
+    const decalage = registre + 12 * (n === 0 ? octaveBasse : octaveMain)
+    return { midi: midi + decalage, role: ROLES[idx], intervalle, doublee }
   })
   return { voix, basse: hauteurs[0], fondamentalePc }
 }
@@ -107,7 +108,7 @@ export function realiserPhrase(p: Phrase): Map<number, Realisation> {
   })
   const dispositions = conduireLesVoix(accords)
   const res = new Map<number, Realisation>()
-  indices.forEach((i, n) => res.set(i, realisationDeHauteurs(p.entrees[i], dispositions[n], p.registre)))
+  indices.forEach((i, n) => res.set(i, realisationDeHauteurs(p.entrees[i], dispositions[n], p.registre, p.octaveBasse ?? 0, p.octaveMain ?? 0)))
   return res
 }
 

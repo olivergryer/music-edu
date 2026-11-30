@@ -11,11 +11,14 @@ export type Partiel = {
   // (freqHz, amp) en `EvenementAccord.glissS` secondes, phase continue (phase0 = phase à tDebut).
   freqDe?: number; ampDe?: number
 }
+export type Timbre = 'standard' | 'doux' | 'creux' | 'cordes'
+
 export type Voix = {
   midi: number; cents: number; freqHz: number; partiels: Partiel[]
   role?: string        // 'F' | '3' | '5' | '7' (accompagnement de phrase)
   muet?: boolean       // son de référence silencieux : exclu de la synthèse ET du modèle d'analyse
   volume?: number
+  timbre?: Timbre      // spectre et rampes de la voix (standard si absent) : voir timbres.ts
   lieAvant?: boolean   // note commune tenue depuis l'événement précédent : pas de rampe d'attaque pour cette voix
   lieApres?: boolean   // … et poursuivie dans l'événement suivant : pas de rampe de relâchement
 }

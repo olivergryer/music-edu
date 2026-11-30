@@ -4,7 +4,7 @@
 // Aucun état React par image : le stroboscope passe par une référence lue en rAF.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Reglage } from './dsp/reglages.ts'
+import { prochaineFrontiere, type Reglage } from './dsp/reglages.ts'
 import type { EtatStrobe, NoteFinale, Planning, TrameAnalyse } from './dsp/types.ts'
 import type { ReglagesSegmentation } from '../../profilsSegmentation.ts'
 import { notesDepuisSegments, pointsAncien, segmentsAncien, type NoteAncien } from './ancienMoteur.ts'
@@ -57,6 +57,7 @@ export function useSession(
   reglagesSeg: ReglagesSegmentation, reglagesNouveau: ReglagesNouveau, raccord: Raccord = RACCORD_HISTORIQUE,
 ) {
   const moteur = useRef<MoteurWeb | null>(null)
+  const tenirRef = useRef(false)
   const raccordRef = useRef(raccord)
   raccordRef.current = raccord
   const ppRef = useRef<PlanningPhrase | null>(null)
@@ -101,6 +102,7 @@ export function useSession(
     setErreur(null); setPrise(null); setBrutAncien(null); setResNouveau(null); setCalcul(null); arreterRecalcul(); brutesAncien.current = []; pointsLive.current = []; setPoints([]); setCorrections([]); setDecalageManuelMs(null); moteurDuRun.current = moteurChoisi; reglagesDuRun.current = reglagesNouveauRef.current; setResultat(null); setNotesLive([]); setNoteEnCours(null); setLatenceMs(null); setCoupures(0)
     suivi.current.reinitialiser()
     suivi.current.regler({ dureeMinS: reglagesNouveauRef.current.minNoteDurationMs / 1000, silenceFinS: reglagesNouveauRef.current.silenceDurationMs / 1000, sautCents: reglagesNouveauRef.current.noteJumpCents })
+    tenirRef.current = !!o.tenir
     const phrase = o.tenir ? phraseTenue(o.phrase, o.phrase.entrees[o.departSlot ?? 0] ?? o.phrase.entrees[0]) : o.phrase
     phraseCourante.current = phrase
     const m = new MoteurWeb()
@@ -286,6 +288,28 @@ export function useSession(
   const reglerSon = useCallback((entree: number, role: string, r: Reglage) => { moteur.current?.reglerSon(entree, role, r) }, [])
   const definirVolume = useCallback((v: number) => { moteur.current?.definirGain(gainBase.current * v) }, [])
 
+  /**
+   * Arrangement ou raccord modifié pendant le jeu (octaves, timbres, ancrage, liaison) : le planning est reconstruit à
+   * l'identique (même départ, même horloge) avec les nouveaux réglages et prend le relais au prochain événement.
+   */
+  const rechargerArrangement = useCallback((phrase: Phrase) => {
+    const m = moteur.current, pp = ppRef.current
+    if (!m || !pp || tenirRef.current) return
+    const t = m.tempsCourant()
+    if (t === null) return
+    const tCoupure = prochaineFrontiere(pp.planning, t, 0.2)
+    if (tCoupure === null) return
+    phraseCourante.current = phrase
+    const nouveau = construirePlanningPhrase(phrase, {
+      sampleRate: pp.planning.sampleRate, diapason: reg.diapason, tempUser: reg.tempUser, departSlot: pp.departSlot, t0Force: pp.t0,
+      dureeS: DUREE_DEROULEE_S, latenceBoucleMs: pp.planning.latenceBoucleMs, ancrage: raccordRef.current.ancrage, liaison: raccordRef.current.liaison,
+    })
+    ppRef.current = { ...pp, planning: nouveau.planning }
+    ctxRef.current = contexte(phrase, ppRef.current)
+    gainBase.current = nouveau.planning.gain / Math.max(phrase.volume, 1e-6)
+    m.remplacerPlanning(nouveau.planning, tCoupure)
+  }, [reg])
+
   /** « Tenir l'accord » : changement de structure (tonalité, degré, qualité…), pris à la frontière suivante. */
   const changerAccordTenu = useCallback((entree: EntreeSlot) => {
     const m = moteur.current, base = phraseCourante.current, pp = ppRef.current
@@ -308,7 +332,7 @@ export function useSession(
     etat, erreur, latenceMs, coupures, notesLive, noteEnCours, notesFinales, resultat, version, calcul, priseDispo: !!prise,
     points: etat === 'joue' ? points : pointsFinaux, decalage: { ms: decalageMs, auto: decalageManuelMs === null, optimumMs: optimum?.decalageMs ?? null, actif: moteurChoisi === 'ancien' && !!segmentsA, tetes: nbTetes, notes: notesFinales?.length ?? 0 }, reglerDecalage, nbCorrections: corrections.length, corriger, reinitialiserCorrections,
     strobeRef, rmsRef, ppRef, ctxRef,
-    demarrer, arreter, reglerSon, definirVolume, changerAccordTenu, tempsAudible, tempsCourant,
+    demarrer, arreter, reglerSon, definirVolume, changerAccordTenu, rechargerArrangement, tempsAudible, tempsCourant,
     effacer: () => { setCorrections([]); setDecalageManuelMs(null); setPoints([]); setPrise(null); setBrutAncien(null); setResNouveau(null); setCalcul(null); arreterRecalcul(); setResultat(null); setNotesLive([]); setNoteEnCours(null); suivi.current.reinitialiser() },
-  }), [etat, erreur, latenceMs, coupures, notesLive, noteEnCours, notesFinales, resultat, version, calcul, prise, points, pointsFinaux, corrections, decalageMs, decalageManuelMs, optimum, segmentsA, moteurChoisi, nbTetes, reglerDecalage, corriger, reinitialiserCorrections, demarrer, arreter, reglerSon, definirVolume, changerAccordTenu, tempsAudible, tempsCourant])
+  }), [etat, erreur, latenceMs, coupures, notesLive, noteEnCours, notesFinales, resultat, version, calcul, prise, points, pointsFinaux, corrections, decalageMs, decalageManuelMs, optimum, segmentsA, moteurChoisi, nbTetes, reglerDecalage, corriger, reinitialiserCorrections, demarrer, arreter, reglerSon, definirVolume, changerAccordTenu, rechargerArrangement, tempsAudible, tempsCourant])
 }
